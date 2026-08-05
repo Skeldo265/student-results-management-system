@@ -1,0 +1,19 @@
+.env
+.env.*
+!**/.env.example
+server/.env
+
+# Dependencies
+node_modules/
+
+# Environment variables
+.env
+
+# Build files
+dist/
+
+# Logs
+*.log
+
+# VS Code settings
+.vscode/
