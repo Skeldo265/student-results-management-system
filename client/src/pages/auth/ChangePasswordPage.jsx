@@ -1,14 +1,55 @@
-import { useForm } from 'react-hook-form'
+import { useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Input } from '../../components/ui/Input'
 import { useAppStore } from '../../store/useAppStore'
 import { AuthFormShell } from './AuthFormShell'
 
+const initialValues = {
+  currentPassword: '',
+  newPassword: '',
+}
+
 export function ChangePasswordPage() {
   const pushToast = useAppStore((state) => state.pushToast)
-  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm()
+  const [values, setValues] = useState(initialValues)
+  const [errors, setErrors] = useState({})
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
-  async function onSubmit() {
+  function validate(nextValues) {
+    const nextErrors = {}
+
+    if (!nextValues.currentPassword.trim()) {
+      nextErrors.currentPassword = 'Current password is required'
+    }
+
+    if (!nextValues.newPassword.trim()) {
+      nextErrors.newPassword = 'New password is required'
+    } else if (nextValues.newPassword.length < 8) {
+      nextErrors.newPassword = 'New password must be at least 8 characters'
+    }
+
+    return nextErrors
+  }
+
+  function handleChange(event) {
+    const { name, value } = event.target
+    setValues((current) => ({ ...current, [name]: value }))
+    setErrors((current) => ({ ...current, [name]: undefined }))
+  }
+
+  async function onSubmit(event) {
+    event.preventDefault()
+    const nextErrors = validate(values)
+    setErrors(nextErrors)
+
+    if (Object.keys(nextErrors).length) {
+      return
+    }
+
+    setIsSubmitting(true)
+    await new Promise((resolve) => window.setTimeout(resolve, 400))
+    setIsSubmitting(false)
+
     pushToast({ type: 'success', title: 'Password updated', description: 'Your password change was captured locally.' })
   }
 
@@ -16,13 +57,17 @@ export function ChangePasswordPage() {
     <AuthFormShell
       title="Change password"
       subtitle="Update the password for an authenticated school staff account."
-      primaryAction={<Button className="w-full" type="submit" form="change-password-form" disabled={isSubmitting}>Change password</Button>}
+      primaryAction={
+        <Button className="w-full" type="submit" form="change-password-form" loading={isSubmitting}>
+          Change password
+        </Button>
+      }
       helperText="Back to account access?"
-      helperLink={{ to: '/auth/login', label: 'Sign in' }}
+      helperLink={{ to: '/login', label: 'Sign in' }}
     >
-      <form id="change-password-form" className="space-y-4" onSubmit={handleSubmit(onSubmit)}>
-        <Input label="Current password" type="password" placeholder="Current password" error={errors.currentPassword?.message} {...register('currentPassword', { required: 'Current password is required' })} />
-        <Input label="New password" type="password" placeholder="New password" error={errors.newPassword?.message} {...register('newPassword', { required: 'New password is required', minLength: { value: 8, message: 'Password must be at least 8 characters' } })} />
+      <form id="change-password-form" className="space-y-4" onSubmit={onSubmit}>
+        <Input label="Current password" type="password" name="currentPassword" placeholder="Current password" value={values.currentPassword} onChange={handleChange} error={errors.currentPassword} required />
+        <Input label="New password" type="password" name="newPassword" placeholder="New password" value={values.newPassword} onChange={handleChange} error={errors.newPassword} required />
       </form>
     </AuthFormShell>
   )

@@ -1,14 +1,55 @@
-import { useForm } from 'react-hook-form'
+import { useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Input } from '../../components/ui/Input'
 import { useAppStore } from '../../store/useAppStore'
 import { AuthFormShell } from './AuthFormShell'
 
+const initialValues = {
+  token: '',
+  password: '',
+}
+
 export function ResetPasswordPage() {
   const pushToast = useAppStore((state) => state.pushToast)
-  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm()
+  const [values, setValues] = useState(initialValues)
+  const [errors, setErrors] = useState({})
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
-  async function onSubmit() {
+  function validate(nextValues) {
+    const nextErrors = {}
+
+    if (!nextValues.token.trim()) {
+      nextErrors.token = 'Reset token is required'
+    }
+
+    if (!nextValues.password.trim()) {
+      nextErrors.password = 'Password is required'
+    } else if (nextValues.password.length < 8) {
+      nextErrors.password = 'Password must be at least 8 characters'
+    }
+
+    return nextErrors
+  }
+
+  function handleChange(event) {
+    const { name, value } = event.target
+    setValues((current) => ({ ...current, [name]: value }))
+    setErrors((current) => ({ ...current, [name]: undefined }))
+  }
+
+  async function onSubmit(event) {
+    event.preventDefault()
+    const nextErrors = validate(values)
+    setErrors(nextErrors)
+
+    if (Object.keys(nextErrors).length) {
+      return
+    }
+
+    setIsSubmitting(true)
+    await new Promise((resolve) => window.setTimeout(resolve, 400))
+    setIsSubmitting(false)
+
     pushToast({ type: 'success', title: 'Password reset', description: 'The password reset flow has been captured locally.' })
   }
 
@@ -16,13 +57,17 @@ export function ResetPasswordPage() {
     <AuthFormShell
       title="Reset password"
       subtitle="Enter your token and a new password to complete the reset flow."
-      primaryAction={<Button className="w-full" type="submit" form="reset-password-form" disabled={isSubmitting}>Reset password</Button>}
+      primaryAction={
+        <Button className="w-full" type="submit" form="reset-password-form" loading={isSubmitting}>
+          Reset password
+        </Button>
+      }
       helperText="Need a new link?"
       helperLink={{ to: '/auth/forgot-password', label: 'Request another reset link' }}
     >
-      <form id="reset-password-form" className="space-y-4" onSubmit={handleSubmit(onSubmit)}>
-        <Input label="Reset token" placeholder="Enter token from email" error={errors.token?.message} {...register('token', { required: 'Reset token is required' })} />
-        <Input label="New password" type="password" placeholder="Create a new password" error={errors.password?.message} {...register('password', { required: 'Password is required', minLength: { value: 8, message: 'Password must be at least 8 characters' } })} />
+      <form id="reset-password-form" className="space-y-4" onSubmit={onSubmit}>
+        <Input label="Reset token" name="token" placeholder="Enter token from email" value={values.token} onChange={handleChange} error={errors.token} required />
+        <Input label="New password" type="password" name="password" placeholder="Create a new password" value={values.password} onChange={handleChange} error={errors.password} required />
       </form>
     </AuthFormShell>
   )
