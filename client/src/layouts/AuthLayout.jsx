@@ -1,4 +1,4 @@
-import { ShieldCheck, Sparkles } from 'lucide-react'
+import { GraduationCap, Sparkles } from 'lucide-react'
 import { Outlet } from 'react-router-dom'
 
 export function AuthLayout() {
@@ -9,7 +9,7 @@ export function AuthLayout() {
           <div className="absolute inset-0 opacity-50 [background-image:radial-gradient(circle_at_20%_20%,rgba(255,255,255,0.18),transparent_0),radial-gradient(circle_at_80%_0%,rgba(251,191,36,0.18),transparent_0),radial-gradient(circle_at_80%_80%,rgba(34,197,94,0.14),transparent_0)]" />
           <div className="relative z-10 flex items-center gap-3">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/12 backdrop-blur">
-              <ShieldCheck className="h-6 w-6" />
+              <GraduationCap className="h-6 w-6" />
             </div>
             <div>
               <p className="text-sm uppercase tracking-[0.3em] text-white/70">SRMS</p>
@@ -20,7 +20,7 @@ export function AuthLayout() {
           <div className="relative z-10 max-w-xl py-16">
             <span className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-sm font-medium text-white/85 backdrop-blur">
               <Sparkles className="h-4 w-4" />
-              Enterprise dashboard for secondary schools
+              School operations for students, teachers, examinations, marks, and results
             </span>
             <h2 className="max-w-lg text-4xl font-semibold tracking-tight sm:text-5xl">
               Manage learners, results, and communication from one secure platform.
