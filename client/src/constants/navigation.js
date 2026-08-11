@@ -8,22 +8,60 @@ import {
   Settings,
   ShieldUser,
   School,
+  UserRound,
   Users,
 } from 'lucide-react'
 
-export const sidebarNavigation = [
-  { label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard, roles: ['admin', 'teacher', 'staff'] },
-  { label: 'Students', path: '/students', icon: School, roles: ['admin', 'teacher', 'staff'] },
-  { label: 'Teachers', path: '/teachers', icon: Users, roles: ['admin', 'staff'] },
-  { label: 'Classes', path: '/classes', icon: GraduationCap, roles: ['admin', 'teacher', 'staff'] },
-  { label: 'Subjects', path: '/subjects', icon: BookOpen, roles: ['admin', 'teacher', 'staff'] },
-  { label: 'Academic Years', path: '/academic-years', icon: BarChart3, roles: ['admin', 'staff'] },
-  { label: 'Terms', path: '/terms', icon: ClipboardCheck, roles: ['admin', 'staff'] },
-  { label: 'Examinations', path: '/examinations', icon: ClipboardCheck, roles: ['admin', 'teacher', 'staff'] },
-  { label: 'Marks Entry', path: '/marks-entry', icon: ClipboardCheck, roles: ['admin', 'teacher'] },
-  { label: 'Results', path: '/results', icon: BarChart3, roles: ['admin', 'teacher', 'staff'] },
-  { label: 'Report Cards', path: '/report-cards', icon: MessageSquareMore, roles: ['admin', 'teacher', 'staff'] },
-  { label: 'Notifications', path: '/notifications', icon: MessageSquareMore, roles: ['admin', 'staff'] },
-  { label: 'Users', path: '/users', icon: ShieldUser, roles: ['admin'] },
-  { label: 'Settings', path: '/settings', icon: Settings, roles: ['admin', 'staff'] },
+const adminNavigation = [
+  { label: 'Dashboard', path: '/admin/dashboard', icon: LayoutDashboard },
+  { label: 'Students', path: '/students', icon: School },
+  { label: 'Teachers', path: '/teachers', icon: Users },
+  { label: 'Classes', path: '/classes', icon: GraduationCap },
+  { label: 'Subjects', path: '/subjects', icon: BookOpen },
+  { label: 'Examinations', path: '/examinations', icon: ClipboardCheck },
+  { label: 'Marks', path: '/marks-entry', icon: ClipboardCheck },
+  { label: 'Results', path: '/results', icon: BarChart3 },
+  { label: 'Notifications', path: '/notifications', icon: MessageSquareMore },
+  { label: 'Users', path: '/users', icon: ShieldUser },
+  { label: 'Settings', path: '/settings', icon: Settings },
 ]
+
+const teacherNavigation = [
+  { label: 'Dashboard', path: '/teacher/dashboard', icon: LayoutDashboard },
+  { label: 'My Classes', path: '/teacher/classes', icon: GraduationCap },
+  { label: 'My Students', path: '/teacher/students', icon: School },
+  { label: 'Subjects', path: '/teacher/subjects', icon: BookOpen },
+  { label: 'Examinations', path: '/teacher/examinations', icon: ClipboardCheck },
+  { label: 'Enter Marks', path: '/teacher/marks', icon: ClipboardCheck },
+  { label: 'Results', path: '/teacher/results', icon: BarChart3 },
+  { label: 'Notifications', path: '/teacher/notifications', icon: MessageSquareMore },
+  { label: 'Profile', path: '/teacher/profile', icon: UserRound },
+]
+
+const studentNavigation = [
+  { label: 'Dashboard', path: '/student/dashboard', icon: LayoutDashboard },
+  { label: 'My Results', path: '/student/results', icon: BarChart3 },
+  { label: 'Performance', path: '/student/performance', icon: GraduationCap },
+  { label: 'Examinations', path: '/student/examinations', icon: ClipboardCheck },
+  { label: 'Notifications', path: '/student/notifications', icon: MessageSquareMore },
+  { label: 'Profile', path: '/student/profile', icon: UserRound },
+]
+
+const parentNavigation = [
+  { label: 'Dashboard', path: '/parent/dashboard', icon: LayoutDashboard },
+  { label: 'Child Results', path: '/parent/results', icon: BarChart3 },
+  { label: 'Performance', path: '/parent/performance', icon: GraduationCap },
+  { label: 'Notifications', path: '/parent/notifications', icon: MessageSquareMore },
+  { label: 'Profile', path: '/parent/profile', icon: UserRound },
+]
+
+const navigationByRole = {
+  admin: adminNavigation,
+  teacher: teacherNavigation,
+  student: studentNavigation,
+  parent: parentNavigation,
+}
+
+export function getSidebarNavigation(role) {
+  return navigationByRole[role] ?? adminNavigation
+}

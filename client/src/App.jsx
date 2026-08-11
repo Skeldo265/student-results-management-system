@@ -3,7 +3,10 @@ import { useEffect } from 'react'
 import { useAppStore } from './store/useAppStore'
 import { AppShell } from './layouts/AppShell'
 import { AuthLayout } from './layouts/AuthLayout'
-import { DashboardPage } from './pages/dashboard/DashboardPage'
+import { AdminDashboard } from './pages/admin/AdminDashboard'
+import { TeacherDashboard } from './pages/teacher/TeacherDashboard'
+import { StudentDashboard } from './pages/student/StudentDashboard'
+import { ParentDashboard } from './pages/parent/ParentDashboard'
 import { ModulePage } from './pages/modules/ModulePage'
 import { LoginPage } from './pages/auth/LoginPage'
 import { RegisterPage } from './pages/auth/RegisterPage'
@@ -13,9 +16,21 @@ import { ChangePasswordPage } from './pages/auth/ChangePasswordPage'
 import { NotFoundPage } from './pages/errors/NotFoundPage'
 import { ForbiddenPage } from './pages/errors/ForbiddenPage'
 import { LandingPage } from './pages/landing/LandingPage'
-import { PlaceholderPage } from './pages/placeholder/PlaceholderPage'
 import { moduleRoutes } from './constants/moduleRoutes'
 import { RequireAuth } from './routes/RequireAuth'
+
+function DashboardRedirect() {
+  const role = useAppStore((state) => state.user?.role)
+
+  const dashboardPath = {
+    admin: '/admin/dashboard',
+    teacher: '/teacher/dashboard',
+    student: '/student/dashboard',
+    parent: '/parent/dashboard',
+  }[role] ?? '/admin/dashboard'
+
+  return <Navigate to={dashboardPath} replace />
+}
 
 function App() {
   const theme = useAppStore((state) => state.theme)
@@ -42,15 +57,15 @@ function App() {
 
       <Route element={<RequireAuth />}>
         <Route element={<AppShell />}>
-          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/dashboard" element={<DashboardRedirect />} />
           <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
-          <Route path="/admin/dashboard" element={<PlaceholderPage role="Administrator" title="Administrator workspace" description="This section will host user management, school settings, approvals, and reporting workflows." />} />
+          <Route path="/admin/dashboard" element={<AdminDashboard />} />
           <Route path="/teacher" element={<Navigate to="/teacher/dashboard" replace />} />
-          <Route path="/teacher/dashboard" element={<PlaceholderPage role="Teacher" title="Teacher workspace" description="This section will later host lesson planning, marks entry, and class engagement tools." />} />
+          <Route path="/teacher/dashboard" element={<TeacherDashboard />} />
           <Route path="/student" element={<Navigate to="/student/dashboard" replace />} />
-          <Route path="/student/dashboard" element={<PlaceholderPage role="Student" title="Student workspace" description="This section will later host attendance, timetable, and results visibility." />} />
+          <Route path="/student/dashboard" element={<StudentDashboard />} />
           <Route path="/parent" element={<Navigate to="/parent/dashboard" replace />} />
-          <Route path="/parent/dashboard" element={<PlaceholderPage role="Parent" title="Parent workspace" description="This section will later host child performance summaries and school announcements." />} />
+          <Route path="/parent/dashboard" element={<ParentDashboard />} />
           {moduleRoutes.map((route) => (
             <Route key={route.path} path={`/${route.path}`} element={<ModulePage route={route} />} />
           ))}

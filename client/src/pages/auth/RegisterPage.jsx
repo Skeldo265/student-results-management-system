@@ -87,7 +87,7 @@ export function RegisterPage() {
           name="fullName"
           value={values.fullName}
           onChange={handleChange}
-          placeholder="Amina Okafor"
+          placeholder="Enter Your Full Name"
           error={errors.fullName}
           required
         />

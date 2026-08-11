@@ -4,7 +4,7 @@ import { Button } from '../components/ui/Button'
 import { ToastCenter } from '../components/ui/ToastCenter'
 import { useAppStore } from '../store/useAppStore'
 import { classNames } from '../utils/classNames'
-import { sidebarNavigation } from '../constants/navigation'
+import { getSidebarNavigation } from '../constants/navigation'
 
 function SidebarLink({ item, collapsed, onNavigate }) {
   const Icon = item.icon
@@ -32,8 +32,35 @@ function SidebarLink({ item, collapsed, onNavigate }) {
 
 function ModuleHeader() {
   const location = useLocation()
-  const currentPath = location.pathname.split('/').filter(Boolean)[0] ?? 'dashboard'
-  const label = currentPath === 'dashboard' ? 'Dashboard' : currentPath.replaceAll('-', ' ')
+  const parts = location.pathname.split('/').filter(Boolean)
+
+  let label = 'Dashboard'
+
+  if (parts.length >= 2 && parts[1] === 'dashboard') {
+    label = `${parts[0].charAt(0).toUpperCase()}${parts[0].slice(1)} Dashboard`
+  } else if (parts[0] === 'students') {
+    label = 'Students'
+  } else if (parts[0] === 'teachers') {
+    label = 'Teachers'
+  } else if (parts[0] === 'classes') {
+    label = 'Classes'
+  } else if (parts[0] === 'subjects') {
+    label = 'Subjects'
+  } else if (parts[0] === 'examinations') {
+    label = 'Examinations'
+  } else if (parts[0] === 'marks-entry' || parts[1] === 'marks') {
+    label = 'Marks Entry'
+  } else if (parts[0] === 'results') {
+    label = 'Results'
+  } else if (parts[0] === 'notifications') {
+    label = 'Notifications'
+  } else if (parts[0] === 'users') {
+    label = 'Users'
+  } else if (parts[0] === 'settings') {
+    label = 'Settings'
+  } else if (parts[1]) {
+    label = `${parts[1].charAt(0).toUpperCase()}${parts[1].slice(1).replaceAll('-', ' ')}`
+  }
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-4 sm:px-6">
@@ -59,7 +86,7 @@ export function AppShell() {
   const pushToast = useAppStore((state) => state.pushToast)
 
   const role = user?.role ?? 'guest'
-  const visibleNavigation = sidebarNavigation.filter((item) => item.roles.includes(role))
+  const visibleNavigation = getSidebarNavigation(role)
 
   function handleLogout() {
     logout()
