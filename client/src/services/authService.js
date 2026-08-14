@@ -1,57 +1,41 @@
-const apiBaseUrl = (import.meta.env.VITE_API_URL ?? '/api').replace(/\/$/, '')
-
-function buildAuthUrl(path) {
-  return `${apiBaseUrl}${path}`
-}
-
-async function parseJsonResponse(response) {
-  const rawBody = await response.text()
-
-  if (!rawBody) {
-    return null
-  }
-
-  try {
-    return JSON.parse(rawBody)
-  } catch {
-    return null
-  }
-}
-
-async function requestAuth(path, payload) {
-  let response
-
-  try {
-    response = await fetch(buildAuthUrl(path), {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(payload),
-    })
-  } catch {
-    throw new Error('Authentication service is unavailable right now.')
-  }
-
-  const data = await parseJsonResponse(response)
-
-  if (!response.ok) {
-    if (response.status === 401) {
-      throw new Error(data?.message || 'Invalid email/username or password.')
-    }
-
-    throw new Error(data?.message || 'Authentication service is unavailable right now.')
-  }
-
-  return data
-}
+import { http } from '../api/http'
 
 export async function loginUser(payload) {
-  return requestAuth('/auth/login', payload)
+  try {
+    const response = await http.post('/auth/login', payload)
+    return response.data
+  } catch (error) {
+    const status = error.response?.status
+    const message = error.response?.data?.message
+
+    if (status === 401) {
+      throw new Error(message || 'Invalid email/username or password.')
+    }
+
+    throw new Error(message || 'Authentication service is unavailable right now.')
+  }
+}
+
+export async function registerUser(payload) {
+  try {
+    const response = await http.post('/auth/register', payload)
+    return response.data
+  } catch (error) {
+    const message = error.response?.data?.message
+
+    throw new Error(message || 'Unable to create account right now.')
+  }
 }
 
 export async function requestPasswordReset(payload) {
-  return requestAuth('/auth/forgot-password', payload)
+  try {
+    const response = await http.post('/auth/forgot-password', payload)
+    return response.data
+  } catch (error) {
+    const message = error.response?.data?.message
+
+    throw new Error(message || 'Unable to process password reset request.')
+  }
 }
 
 export function getDashboardPathForRole(role) {

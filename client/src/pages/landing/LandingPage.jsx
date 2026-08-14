@@ -36,8 +36,8 @@ export function LandingPage() {
             <ShieldCheck className="h-5 w-5" />
           </div>
           <div>
-            <p className="text-sm font-semibold text-[var(--text)]">Bluecrest SRMS</p>
-            <p className="text-xs text-[var(--text-muted)]">Frontend foundation</p>
+            <p className="text-sm font-semibold text-[var(--text)]">Skeldo SRMS</p>
+            <p className="text-xs text-[var(--text-muted)]">Student Result Management</p>
           </div>
         </div>
 

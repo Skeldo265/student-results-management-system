@@ -4,7 +4,9 @@ import { Button } from '../../components/ui/Button'
 import { Input } from '../../components/ui/Input'
 import { Select } from '../../components/ui/Select'
 import { useAppStore } from '../../store/useAppStore'
+import { registerUser } from '../../services/authService'
 import { AuthFormShell } from './AuthFormShell'
+import { ShieldAlert } from 'lucide-react'
 
 const initialValues = {
   fullName: '',
@@ -18,6 +20,7 @@ export function RegisterPage() {
   const pushToast = useAppStore((state) => state.pushToast)
   const [values, setValues] = useState(initialValues)
   const [errors, setErrors] = useState({})
+  const [formError, setFormError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   function validate(nextValues) {
@@ -41,34 +44,70 @@ export function RegisterPage() {
   }
 
   function handleChange(event) {
-    const { name, value } = event.target
-    setValues((current) => ({ ...current, [name]: value }))
-    setErrors((current) => ({ ...current, [name]: undefined }))
-  }
+  const { name, value } = event.target
+
+  setValues((current) => ({
+    ...current,
+    [name]: value,
+  }))
+
+  setErrors((current) => ({
+    ...current,
+    [name]: undefined,
+  }))
+
+  setFormError('')
+}
 
   async function onSubmit(event) {
-    event.preventDefault()
+  event.preventDefault()
 
-    const nextErrors = validate(values)
-    setErrors(nextErrors)
+  const nextErrors = validate(values)
+  setErrors(nextErrors)
+  setFormError('')
 
-    if (Object.keys(nextErrors).length) {
-      return
+  if (Object.keys(nextErrors).length) {
+    return
+  }
+
+  setIsSubmitting(true)
+
+  try {
+    const response = await registerUser({
+      fullName: values.fullName.trim(),
+      email: values.email.trim(),
+      password: values.password,
+      role: values.role,
+    })
+
+    if (!response?.success) {
+      throw new Error(response?.message || 'Unable to create account.')
     }
-
-    setIsSubmitting(true)
-
-    await new Promise((resolve) => window.setTimeout(resolve, 400))
-    setIsSubmitting(false)
 
     pushToast({
       type: 'success',
-      title: 'Account setup ready',
-      description: 'The registration form is ready for the next authentication stage.',
+      title: 'Account created',
+      description: 'Your account has been created successfully.',
     })
-    navigate('/login')
-  }
 
+    navigate('/login')
+  } catch (error) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'Unable to create account right now.'
+
+    setFormError(message)
+
+    pushToast({
+      type: 'error',
+      title: 'Registration failed',
+      description: message,
+    })
+  } finally {
+    setIsSubmitting(false)
+    }
+  }
   return (
     <AuthFormShell
       title="Create your SRMS account"
@@ -81,6 +120,12 @@ export function RegisterPage() {
       helperText="Already have an account?"
       helperLink={{ to: '/login', label: 'Sign in' }}
     >
+      {formError ? (
+        <div className="mb-4 flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>{formError}</p>
+        </div>
+      ) : null}
       <form id="register-form" className="space-y-4" onSubmit={onSubmit}>
         <Input
           label="Full name"
@@ -107,7 +152,7 @@ export function RegisterPage() {
           value={values.role}
           onChange={handleChange}
           options={[
-            { value: 'administrator', label: 'Administrator' },
+            { value: 'admin', label: 'Administrator' },
             { value: 'teacher', label: 'Teacher' },
             { value: 'student', label: 'Student' },
             { value: 'parent', label: 'Parent' },

@@ -106,7 +106,7 @@ CREATE TABLE IF NOT EXISTS guardian_notification_preferences (
 	CONSTRAINT guardian_notification_preferences_secondary_chk CHECK (secondary_channel IS NULL OR secondary_channel IN ('email', 'whatsapp', 'sms'))
 );
 
-CREATE INDEX IF NOT EXISTS idx_students_school_id ON students (school_id, admission_number) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_students_school_id ON students (school_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_students_status ON students (school_id, enrollment_status) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_student_admissions_school_id ON student_admissions (school_id, admission_number);
 CREATE INDEX IF NOT EXISTS idx_guardians_school_id ON guardians (school_id, last_name, first_name) WHERE deleted_at IS NULL;
