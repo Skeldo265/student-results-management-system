@@ -2,12 +2,12 @@ const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 const pool = require("../../config/database");
+const { getSchoolId } = require("../../config/school");
 
 async function login(req, res) {
     const { email, password } = req.body;
 
     try {
-        // Validate request
         if (!email || !password) {
             return res.status(400).json({
                 success: false,
@@ -15,7 +15,6 @@ async function login(req, res) {
             });
         }
 
-        // Find the user by email or username
         const userResult = await pool.query(
             `
             SELECT
@@ -44,7 +43,9 @@ async function login(req, res) {
 
         const user = userResult.rows[0];
 
-        // Check account status
+        // Single-school system: resolve the configured school.
+        const schoolId = await getSchoolId();
+
         if (user.account_status !== "active") {
             return res.status(403).json({
                 success: false,
@@ -52,18 +53,17 @@ async function login(req, res) {
             });
         }
 
-        // Check temporary lock
         if (
             user.locked_until &&
             new Date(user.locked_until).getTime() > Date.now()
         ) {
             return res.status(423).json({
                 success: false,
-                message: "Your account is temporarily locked. Please try again later.",
+                message:
+                    "Your account is temporarily locked. Please try again later.",
             });
         }
 
-        // Verify password
         const passwordMatches = await bcrypt.compare(
             password,
             user.password_hash
@@ -101,7 +101,7 @@ async function login(req, res) {
                 `,
                 [
                     user.id,
-                    user.school_id,
+                    schoolId,
                     req.ip,
                     req.get("user-agent"),
                     "Invalid password",
@@ -114,7 +114,6 @@ async function login(req, res) {
             });
         }
 
-        // Get the user's role
         const roleResult = await pool.query(
             `
             SELECT
@@ -141,7 +140,6 @@ async function login(req, res) {
 
         const role = roleResult.rows[0].role_code;
 
-        // Update successful login information
         await pool.query(
             `
             UPDATE users
@@ -156,10 +154,8 @@ async function login(req, res) {
             [req.ip, user.id]
         );
 
-        // Create session identifier
         const sessionId = crypto.randomUUID();
 
-        // Record successful login
         await pool.query(
             `
             INSERT INTO user_login_history (
@@ -174,19 +170,18 @@ async function login(req, res) {
             `,
             [
                 user.id,
-                user.school_id,
+                schoolId,
                 req.ip,
                 req.get("user-agent"),
                 sessionId,
             ]
         );
 
-        // Generate JWT
         const token = jwt.sign(
             {
                 sub: user.id,
                 role,
-                schoolId: user.school_id,
+                schoolId,
                 sessionId,
             },
             process.env.JWT_SECRET,
@@ -195,7 +190,6 @@ async function login(req, res) {
             }
         );
 
-        // Return exactly what the frontend expects
         return res.status(200).json({
             success: true,
             message: "Login successful.",
@@ -218,77 +212,249 @@ async function login(req, res) {
 }
 
 async function register(req, res) {
-  const { fullName, email, role, password } = req.body;
+    const { fullName, email, role, password } = req.body;
 
-  try {
-    if (!fullName || !email || !password || !role) {
-      return res.status(400).json({
-        success: false,
-        message: "All fields are required.",
-      });
+    // Every account is registered directly into the single school this
+    // backend serves, and gets its role-specific profile row created in
+    // the same step — a user should never be left in a state where the
+    // login succeeds but a dashboard can't find a matching profile.
+    const client = await pool.connect();
+
+    try {
+        if (!fullName || !email || !password || !role) {
+            return res.status(400).json({
+                success: false,
+                message: "All fields are required.",
+            });
+        }
+
+        let schoolId;
+
+        try {
+            schoolId = await getSchoolId();
+        } catch (schoolError) {
+            console.error(
+                "Registration school lookup error:",
+                schoolError
+            );
+
+            return res.status(503).json({
+                success: false,
+                message: "The school has not been configured yet.",
+            });
+        }
+
+        await client.query("BEGIN");
+
+        const username = fullName
+            .trim()
+            .toLowerCase()
+            .replace(/\s+/g, ".");
+
+        const existing = await client.query(
+            "SELECT id, email, username FROM users WHERE email = $1 OR username = $2 LIMIT 1",
+            [email, username]
+        );
+
+        if (existing.rows.length) {
+            await client.query("ROLLBACK");
+
+            const isEmailTaken = existing.rows[0].email === email;
+
+            return res.status(409).json({
+                success: false,
+                message: isEmailTaken
+                    ? "Email already exists."
+                    : "An account with a similar name already exists. Please use a different name or contact an administrator.",
+            });
+        }
+
+        const roleResult = await client.query(
+            "SELECT id FROM roles WHERE role_code = $1 LIMIT 1",
+            [role]
+        );
+
+        if (!roleResult.rows.length) {
+            await client.query("ROLLBACK");
+
+            return res.status(400).json({
+                success: false,
+                message: "Invalid role.",
+            });
+        }
+
+        const hashedPassword = await bcrypt.hash(password, 12);
+
+        const userResult = await client.query(
+            `
+            INSERT INTO users
+                (
+                    school_id,
+                    email,
+                    username,
+                    password_hash,
+                    account_status,
+                    must_change_password
+                )
+            VALUES ($1, $2, $3, $4, 'active', FALSE)
+            RETURNING id, email, username
+            `,
+            [schoolId, email, username, hashedPassword]
+        );
+
+        const userId = userResult.rows[0].id;
+
+        await client.query(
+            `
+            INSERT INTO user_roles (
+                user_id,
+                role_id,
+                school_id
+            )
+            VALUES ($1, $2, $3)
+            `,
+            [userId, roleResult.rows[0].id, schoolId]
+        );
+
+        // Create the role-specific profile row so every registered user
+        // immediately has a working dashboard, with no separate
+        // onboarding step required.
+        if (role === "teacher") {
+            const [firstName, ...rest] = fullName.trim().split(/\s+/);
+            const lastName = rest.length ? rest.join(" ") : firstName;
+
+            // Placeholder employee number — self-registration has no
+            // input for a real one. Swap this for your school's actual
+            // numbering scheme (or have an admin assign it later) once
+            // you decide how that should work.
+            const employeeNumber = `TCH-${Date.now()}`;
+
+            await client.query(
+                `
+                INSERT INTO teachers (
+                    school_id,
+                    user_id,
+                    employee_number,
+                    first_name,
+                    last_name,
+                    email,
+                    employment_status
+                )
+                VALUES ($1, $2, $3, $4, $5, $6, 'active')
+                `,
+                [
+                    schoolId,
+                    userId,
+                    employeeNumber,
+                    firstName,
+                    lastName,
+                    email,
+                ]
+            );
+        }
+
+        await client.query("COMMIT");
+
+        return res.status(201).json({
+            success: true,
+            message: "Account created successfully.",
+        });
+    } catch (error) {
+        await client.query("ROLLBACK");
+
+        console.error("Registration error:", error);
+
+        // Postgres unique_violation — most likely a duplicate email or
+        // username slipping past the pre-check due to a race condition.
+        if (error.code === "23505") {
+            return res.status(409).json({
+                success: false,
+                message:
+                    "An account with that email or a similar name already exists.",
+            });
+        }
+
+        return res.status(500).json({
+            success: false,
+            message: "Registration failed.",
+        });
+    } finally {
+        client.release();
     }
+}
 
-    const existing = await pool.query(
-      "SELECT id FROM users WHERE email = $1 LIMIT 1",
-      [email]
-    );
+/*
+ * Manual repair utility for legacy teacher accounts.
+ * The system currently operates as a single-school system.
+ */
+async function setTeacherSchool(req, res) {
+    try {
+        if (req.user.role !== "teacher") {
+            return res.status(403).json({
+                success: false,
+                message:
+                    "Only teachers can be associated with a school.",
+            });
+        }
 
-    if (existing.rows.length) {
-      return res.status(409).json({
-        success: false,
-        message: "Email already exists.",
-      });
+        let schoolId;
+        let schoolResult;
+
+        try {
+            schoolId = await getSchoolId();
+
+            schoolResult = await pool.query(
+                `
+                SELECT
+                    id,
+                    school_code,
+                    school_name
+                FROM schools
+                WHERE id = $1
+                `,
+                [schoolId]
+            );
+        } catch (schoolError) {
+            console.error(
+                "Set teacher school lookup error:",
+                schoolError
+            );
+
+            return res.status(404).json({
+                success: false,
+                message: "School not found or inactive.",
+            });
+        }
+
+        await pool.query(
+            `
+            UPDATE users
+            SET
+                school_id = $1,
+                updated_at = NOW()
+            WHERE id = $2
+              AND deleted_at IS NULL
+            `,
+            [schoolId, req.user.id]
+        );
+
+        return res.status(200).json({
+            success: true,
+            message: "Teacher successfully associated with school.",
+            school: schoolResult.rows[0],
+        });
+    } catch (error) {
+        console.error("Set teacher school error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to associate teacher with school.",
+        });
     }
-
-    const hashedPassword = await bcrypt.hash(password, 12);
-
-    const username = fullName.trim().toLowerCase().replace(/\s+/g, ".");
-
-    const userResult = await pool.query(
-      `
-      INSERT INTO users
-      (email, username, password_hash, account_status, must_change_password)
-      VALUES ($1,$2,$3,'active',FALSE)
-      RETURNING id,email,username
-      `,
-      [email, username, hashedPassword]
-    );
-
-    const roleResult = await pool.query(
-      "SELECT id FROM roles WHERE role_code = $1 LIMIT 1",
-      [role]
-    );
-
-    if (!roleResult.rows.length) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid role.",
-      });
-    }
-
-    await pool.query(
-      `
-      INSERT INTO user_roles(user_id, role_id)
-      VALUES($1,$2)
-      `,
-      [userResult.rows[0].id, roleResult.rows[0].id]
-    );
-
-    return res.status(201).json({
-      success: true,
-      message: "Account created successfully.",
-    });
-  } catch (error) {
-    console.error(error);
-
-    return res.status(500).json({
-      success: false,
-      message: "Registration failed.",
-    });
-  }
 }
 
 module.exports = {
-  login,
-  register,
+    login,
+    register,
+    setTeacherSchool,
 };

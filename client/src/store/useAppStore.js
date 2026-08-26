@@ -42,7 +42,7 @@ function persistAuthSession(session, rememberMe) {
     return
   }
 
-  targetStorage.setItem('srms-token', JSON.stringify(session.token))
+  targetStorage.setItem('srms-token', session.token)
   targetStorage.setItem('srms-user', JSON.stringify(session.user))
 }
 

@@ -1,5 +1,6 @@
 CREATE TABLE IF NOT EXISTS schools (
 	id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+	instance_key BOOLEAN NOT NULL DEFAULT TRUE UNIQUE,
 	school_code CITEXT NOT NULL UNIQUE,
 	school_name TEXT NOT NULL,
 	registration_number CITEXT,
