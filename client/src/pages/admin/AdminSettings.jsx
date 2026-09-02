@@ -1,0 +1,2 @@
+import { RoleResourcePage } from '../../components/role/RoleResourcePage'
+export function AdminSettings() { return <RoleResourcePage role="admin" resource="settings" title="Settings" description="Manage school details, preferences, and system controls." /> }

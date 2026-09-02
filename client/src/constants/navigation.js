@@ -14,16 +14,16 @@ import {
 
 const adminNavigation = [
   { label: 'Dashboard', path: '/admin/dashboard', icon: LayoutDashboard },
-  { label: 'Students', path: '/students', icon: School },
-  { label: 'Teachers', path: '/teachers', icon: Users },
-  { label: 'Classes', path: '/classes', icon: GraduationCap },
-  { label: 'Subjects', path: '/subjects', icon: BookOpen },
-  { label: 'Examinations', path: '/examinations', icon: ClipboardCheck },
-  { label: 'Marks', path: '/marks-entry', icon: ClipboardCheck },
-  { label: 'Results', path: '/results', icon: BarChart3 },
-  { label: 'Notifications', path: '/notifications', icon: MessageSquareMore },
+  { label: 'Students', path: '/admin/students', icon: School },
+  { label: 'Teachers', path: '/admin/teachers', icon: Users },
+  { label: 'Classes', path: '/admin/classes', icon: GraduationCap },
+  { label: 'Subjects', path: '/admin/subjects', icon: BookOpen },
+  { label: 'Examinations', path: '/admin/examinations', icon: ClipboardCheck },
+  { label: 'Marks', path: '/admin/marks', icon: ClipboardCheck },
+  { label: 'Results', path: '/admin/results', icon: BarChart3 },
+  { label: 'Notifications', path: '/admin/notifications', icon: MessageSquareMore },
   { label: 'Users', path: '/users', icon: ShieldUser },
-  { label: 'Settings', path: '/settings', icon: Settings },
+  { label: 'Settings', path: '/admin/settings', icon: Settings },
 ]
 
 const teacherNavigation = [

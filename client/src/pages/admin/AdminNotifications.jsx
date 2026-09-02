@@ -1,0 +1,2 @@
+import { RoleResourcePage } from '../../components/role/RoleResourcePage'
+export function AdminNotifications() { return <RoleResourcePage role="admin" resource="notifications" title="Notifications" description="Manage school-wide result and operational notifications." /> }

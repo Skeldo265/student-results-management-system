@@ -1,0 +1,2 @@
+import { RoleResourcePage } from '../../components/role/RoleResourcePage'
+export function StudentProfile() { return <RoleResourcePage role="student" resource="profile" title="My Profile" description="Review your student account and school details." /> }

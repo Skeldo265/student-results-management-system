@@ -5,8 +5,34 @@ import { AppShell } from './layouts/AppShell'
 import { AuthLayout } from './layouts/AuthLayout'
 import { AdminDashboard } from './pages/admin/AdminDashboard'
 import { TeacherDashboard } from './pages/teacher/TeacherDashboard'
+import { TeacherClasses } from './pages/teacher/TeacherClasses'
+import { TeacherStudents } from './pages/teacher/TeacherStudents'
+import { TeacherSubjects } from './pages/teacher/TeacherSubjects'
+import { TeacherExaminations } from './pages/teacher/TeacherExaminations'
+import { TeacherMarks } from './pages/teacher/TeacherMarks'
+import { TeacherResults } from './pages/teacher/TeacherResults'
+import { TeacherNotifications } from './pages/teacher/TeacherNotifications'
+import { TeacherProfile } from './pages/teacher/TeacherProfile'
 import { StudentDashboard } from './pages/student/StudentDashboard'
+import { StudentResults } from './pages/student/StudentResults'
+import { StudentPerformance } from './pages/student/StudentPerformance'
+import { StudentExaminations } from './pages/student/StudentExaminations'
+import { StudentNotifications } from './pages/student/StudentNotifications'
+import { StudentProfile } from './pages/student/StudentProfile'
 import { ParentDashboard } from './pages/parent/ParentDashboard'
+import { ParentResults } from './pages/parent/ParentResults'
+import { ParentPerformance } from './pages/parent/ParentPerformance'
+import { ParentNotifications } from './pages/parent/ParentNotifications'
+import { ParentProfile } from './pages/parent/ParentProfile'
+import { AdminStudents } from './pages/admin/AdminStudents'
+import { AdminTeachers } from './pages/admin/AdminTeachers'
+import { AdminClasses } from './pages/admin/AdminClasses'
+import { AdminSubjects } from './pages/admin/AdminSubjects'
+import { AdminExaminations } from './pages/admin/AdminExaminations'
+import { AdminMarks } from './pages/admin/AdminMarks'
+import { AdminResults } from './pages/admin/AdminResults'
+import { AdminNotifications } from './pages/admin/AdminNotifications'
+import { AdminSettings } from './pages/admin/AdminSettings'
 import { ModulePage } from './pages/modules/ModulePage'
 import { LoginPage } from './pages/auth/LoginPage'
 import { RegisterPage } from './pages/auth/RegisterPage'
@@ -62,10 +88,36 @@ function App() {
           <Route path="/admin/dashboard" element={<AdminDashboard />} />
           <Route path="/teacher" element={<Navigate to="/teacher/dashboard" replace />} />
           <Route path="/teacher/dashboard" element={<TeacherDashboard />} />
+          <Route path="/teacher/classes" element={<TeacherClasses />} />
+          <Route path="/teacher/students" element={<TeacherStudents />} />
+          <Route path="/teacher/subjects" element={<TeacherSubjects />} />
+          <Route path="/teacher/examinations" element={<TeacherExaminations />} />
+          <Route path="/teacher/marks" element={<TeacherMarks />} />
+          <Route path="/teacher/results" element={<TeacherResults />} />
+          <Route path="/teacher/notifications" element={<TeacherNotifications />} />
+          <Route path="/teacher/profile" element={<TeacherProfile />} />
           <Route path="/student" element={<Navigate to="/student/dashboard" replace />} />
           <Route path="/student/dashboard" element={<StudentDashboard />} />
+          <Route path="/student/results" element={<StudentResults />} />
+          <Route path="/student/performance" element={<StudentPerformance />} />
+          <Route path="/student/examinations" element={<StudentExaminations />} />
+          <Route path="/student/notifications" element={<StudentNotifications />} />
+          <Route path="/student/profile" element={<StudentProfile />} />
           <Route path="/parent" element={<Navigate to="/parent/dashboard" replace />} />
           <Route path="/parent/dashboard" element={<ParentDashboard />} />
+          <Route path="/parent/results" element={<ParentResults />} />
+          <Route path="/parent/performance" element={<ParentPerformance />} />
+          <Route path="/parent/notifications" element={<ParentNotifications />} />
+          <Route path="/parent/profile" element={<ParentProfile />} />
+          <Route path="/admin/students" element={<AdminStudents />} />
+          <Route path="/admin/teachers" element={<AdminTeachers />} />
+          <Route path="/admin/classes" element={<AdminClasses />} />
+          <Route path="/admin/subjects" element={<AdminSubjects />} />
+          <Route path="/admin/examinations" element={<AdminExaminations />} />
+          <Route path="/admin/marks" element={<AdminMarks />} />
+          <Route path="/admin/results" element={<AdminResults />} />
+          <Route path="/admin/notifications" element={<AdminNotifications />} />
+          <Route path="/admin/settings" element={<AdminSettings />} />
           {moduleRoutes.map((route) => (
             <Route key={route.path} path={`/${route.path}`} element={<ModulePage route={route} />} />
           ))}

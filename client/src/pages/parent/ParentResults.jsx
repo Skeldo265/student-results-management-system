@@ -1,0 +1,2 @@
+import { RoleResourcePage } from '../../components/role/RoleResourcePage'
+export function ParentResults() { return <RoleResourcePage role="parent" resource="results" title="Child Results" description="Review published result sheets for your children." /> }

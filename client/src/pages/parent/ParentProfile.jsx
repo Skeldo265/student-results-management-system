@@ -1,0 +1,2 @@
+import { RoleResourcePage } from '../../components/role/RoleResourcePage'
+export function ParentProfile() { return <RoleResourcePage role="parent" resource="profile" title="My Profile" description="Review your parent account and contact details." /> }

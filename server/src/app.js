@@ -8,7 +8,10 @@ const pool = require("../config/database");
 
 const authRoutes = require("./routes/authRoutes");
 const schoolRoutes = require("./routes/schoolRoutes");
-const teacherRoutes = require("./routes/teacherDashboardRoutes");
+const teacherRoutes = require("./routes/teacherRoutes");
+const adminRoutes = require("./routes/adminRoutes");
+const studentRoutes = require('./routes/studentRoutes');
+const parentRoutes = require('./routes/parentRoutes');
 
 const app = express();
 
@@ -39,6 +42,9 @@ app.use(express.urlencoded({ extended: true }));
 app.use("/api/auth", authRoutes);
 app.use("/api/schools", schoolRoutes);
 app.use("/api/teacher", teacherRoutes);
+app.use("/api/admin", adminRoutes);
+app.use('/api/student', studentRoutes);
+app.use('/api/parent', parentRoutes);
 
 /*
  * Database health check

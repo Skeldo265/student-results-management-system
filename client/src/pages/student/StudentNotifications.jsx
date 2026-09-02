@@ -1,0 +1,2 @@
+import { RoleResourcePage } from '../../components/role/RoleResourcePage'
+export function StudentNotifications() { return <RoleResourcePage role="student" resource="notifications" title="Notifications" description="Read school notices and result updates." /> }

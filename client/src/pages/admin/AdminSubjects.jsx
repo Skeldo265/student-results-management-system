@@ -1,0 +1,2 @@
+import { RoleResourcePage } from '../../components/role/RoleResourcePage'
+export function AdminSubjects() { return <RoleResourcePage role="admin" resource="subjects" title="Subjects" description="Manage the subject catalogue and grading setup." /> }

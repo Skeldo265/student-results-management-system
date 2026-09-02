@@ -1,0 +1,2 @@
+import { RoleResourcePage } from '../../components/role/RoleResourcePage'
+export function TeacherStudents() { return <RoleResourcePage role="teacher" resource="students" title="My Students" description="Review learners across your assigned classes." /> }

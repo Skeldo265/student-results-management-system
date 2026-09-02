@@ -1,0 +1,2 @@
+import { RoleResourcePage } from '../../components/role/RoleResourcePage'
+export function AdminClasses() { return <RoleResourcePage role="admin" resource="classes" title="Classes" description="Manage class groups, streams, and academic placements." /> }
