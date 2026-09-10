@@ -13,7 +13,12 @@ const startServer = async () => {
             console.log(`Server running on http://localhost:${PORT}`);
         });
     } catch (error) {
-        console.error("Unable to connect to PostgreSQL:", error.message);
+        console.error("Unable to connect to PostgreSQL:", {
+            code: error.code,
+            message: error.message || "No error message returned",
+            address: error.address,
+            port: error.port,
+        });
         process.exit(1);
     }
 };

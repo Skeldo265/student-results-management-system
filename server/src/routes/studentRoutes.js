@@ -5,7 +5,7 @@ const {
   getStudentWorkspace,
 } = require('../controllers/studentController')
 
-const { requireAuth } = require('../middleware/authMiddleware')
+const { requireAuth, requireRole } = require('../middleware/authMiddleware')
 
 const router = express.Router()
 
@@ -13,6 +13,7 @@ const router = express.Router()
  * All student routes require authentication.
  */
 router.use(requireAuth)
+router.use(requireRole('student'))
 
 /*
  * GET /api/student/dashboard
@@ -26,7 +27,12 @@ router.get(
 
 router.get(
   '/:resource',
-  getStudentWorkspace
+  (req, res, next) => {
+    if (!['results', 'performance', 'examinations', 'notifications', 'profile'].includes(req.params.resource)) {
+      return res.status(404).json({ success: false, message: 'Student resource not found.' })
+    }
+    return getStudentWorkspace(req, res, next)
+  }
 )
 
 module.exports = router

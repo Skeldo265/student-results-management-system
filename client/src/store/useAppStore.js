@@ -25,7 +25,20 @@ function removeStorage(key) {
 }
 
 function readAuthValue(key, fallback) {
-  return readStorage(localStorageApi, key, null) ?? readStorage(sessionStorageApi, key, fallback)
+  const readAuthStorage = (storage) => {
+    if (!storage) return null
+
+    const value = storage.getItem(key)
+    if (!value) return null
+
+    try {
+      return JSON.parse(value)
+    } catch {
+      return value
+    }
+  }
+
+  return readAuthStorage(localStorageApi) ?? readAuthStorage(sessionStorageApi) ?? fallback
 }
 
 function clearAuthStorage() {
@@ -108,6 +121,12 @@ export const useAppStore = create((set, get) => ({
   },
   setAuthSession(session) {
     get().login(session)
+  },
+  updateUser(user) {
+    const nextUser = { ...get().user, ...user }
+    if (localStorageApi?.getItem('srms-user')) localStorageApi.setItem('srms-user', JSON.stringify(nextUser))
+    if (sessionStorageApi?.getItem('srms-user')) sessionStorageApi.setItem('srms-user', JSON.stringify(nextUser))
+    set({ user: nextUser })
   },
   logout() {
     clearAuthStorage()

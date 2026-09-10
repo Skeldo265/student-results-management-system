@@ -5,6 +5,7 @@ const {
     register,
     setTeacherSchool,
 } = require("../controllers/authController");
+const { getMe, updateMe } = require("../controllers/userController");
 
 const { requireAuth } = require("../middleware/authMiddleware");
 
@@ -19,5 +20,8 @@ router.post(
     requireAuth,
     setTeacherSchool
 );
+
+router.get("/me", requireAuth, getMe);
+router.patch("/me", requireAuth, updateMe);
 
 module.exports = router;
