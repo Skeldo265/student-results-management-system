@@ -59,7 +59,7 @@ async function getStudent(req, res) {
         if (!student.rows[0]) return res.status(404).json({ success: false, message: "Student not found." });
         const [history, guardians] = await Promise.all([
             pool.query(`SELECT sch.id, sch.start_date, sch.end_date, ay.year_label AS academic_year, cg.class_name, fl.form_name, st.stream_name FROM student_class_history sch JOIN academic_years ay ON ay.id = sch.academic_year_id JOIN class_groups cg ON cg.id = sch.class_group_id JOIN form_levels fl ON fl.id = cg.form_level_id LEFT JOIN streams st ON st.id = cg.stream_id WHERE sch.student_id = $1 AND sch.school_id = $2 AND sch.deleted_at IS NULL ORDER BY sch.start_date DESC`, [req.params.studentId, req.user.schoolId]),
-            pool.query(`SELECT g.id, g.first_name, g.last_name, g.primary_phone, g.email, sg.relationship_type, sg.is_primary_contact, np.preferred_channel FROM student_guardians sg JOIN guardians g ON g.id = sg.guardian_id LEFT JOIN guardian_notification_preferences np ON np.guardian_id = g.id WHERE sg.student_id = $1 AND sg.school_id = $2 ORDER BY sg.is_primary_contact DESC, g.last_name`, [req.params.studentId, req.user.schoolId]),
+            pool.query(`SELECT g.id, g.first_name, g.last_name, g.primary_phone, g.whatsapp_phone, g.email, sg.relationship_type, sg.is_primary_contact, np.preferred_channel FROM student_guardians sg JOIN guardians g ON g.id = sg.guardian_id LEFT JOIN guardian_notification_preferences np ON np.guardian_id = g.id WHERE sg.student_id = $1 AND sg.school_id = $2 ORDER BY sg.is_primary_contact DESC, g.last_name`, [req.params.studentId, req.user.schoolId]),
         ]);
         return res.json({ success: true, data: { student: student.rows[0], history: history.rows, guardians: guardians.rows } });
     } catch (error) {
@@ -69,7 +69,7 @@ async function getStudent(req, res) {
 }
 
 async function createStudent(req, res) {
-    const { firstName, middleName, lastName, dateOfBirth, gender, studentId, admissionDate, enrollmentStatus = "active", academicYearId, classGroupId, enrollmentDate, guardian } = req.body;
+    const { firstName, middleName, lastName, dateOfBirth, gender, studentId, admissionDate, enrollmentStatus = "active", academicYearId, classGroupId, enrollmentDate, guardian, guardians = guardian ? [guardian] : [] } = req.body;
     if (![firstName, lastName, dateOfBirth, gender, studentId, admissionDate, academicYearId, classGroupId, enrollmentDate].every((value) => text(value))) {
         return res.status(400).json({ success: false, message: "Student, admission, and enrollment fields are required." });
     }
@@ -93,11 +93,12 @@ async function createStudent(req, res) {
         if (!validClass.rows[0]) throw Object.assign(new Error("Choose a class belonging to the selected academic year."), { statusCode: 400 });
         await client.query(`INSERT INTO student_class_history (school_id, student_id, class_group_id, academic_year_id, start_date, movement_type) VALUES ($1, $2, $3, $4, $5, 'enrolled')`, [req.user.schoolId, studentRecordId, classGroupId, academicYearId, enrollmentDate]);
 
-        if (guardian?.firstName && guardian?.lastName && guardian?.relationshipType) {
-            const guardianResult = await client.query(`INSERT INTO guardians (school_id, first_name, last_name, primary_phone, email, created_by_user_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, [req.user.schoolId, text(guardian.firstName), text(guardian.lastName), text(guardian.phone) || null, text(guardian.email) || null, req.user.id]);
+        const validGuardians = Array.isArray(guardians) ? guardians.filter((item) => item?.firstName && item?.lastName && item?.relationshipType) : [];
+        for (const [index, item] of validGuardians.entries()) {
+            const guardianResult = await client.query(`INSERT INTO guardians (school_id, first_name, last_name, primary_phone, whatsapp_phone, email, created_by_user_id) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`, [req.user.schoolId, text(item.firstName), text(item.lastName), text(item.phone) || null, text(item.whatsapp) || null, text(item.email) || null, req.user.id]);
             const guardianId = guardianResult.rows[0].id;
-            await client.query(`INSERT INTO student_guardians (school_id, student_id, guardian_id, relationship_type, is_primary_contact) VALUES ($1, $2, $3, $4, TRUE)`, [req.user.schoolId, studentRecordId, guardianId, guardian.relationshipType]);
-            await client.query(`INSERT INTO guardian_notification_preferences (school_id, guardian_id, preferred_channel) VALUES ($1, $2, $3)`, [req.user.schoolId, guardianId, guardian.preferredChannel || "sms"]);
+            await client.query(`INSERT INTO student_guardians (school_id, student_id, guardian_id, relationship_type, is_primary_contact, can_receive_results) VALUES ($1, $2, $3, $4, $5, $6)`, [req.user.schoolId, studentRecordId, guardianId, item.relationshipType, index === 0 || item.isPrimary === true, item.canReceiveResults !== false]);
+            await client.query(`INSERT INTO guardian_notification_preferences (school_id, guardian_id, preferred_channel, secondary_channel) VALUES ($1, $2, $3, $4)`, [req.user.schoolId, guardianId, item.preferredChannel || "sms", item.secondaryChannel || null]);
         }
         await client.query("COMMIT");
         return res.status(201).json({ success: true, data: { id: studentRecordId }, message: "Student created successfully." });

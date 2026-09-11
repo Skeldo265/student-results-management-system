@@ -1,5 +1,7 @@
+import { useEffect } from 'react'
 import { Bell, ChevronDown, LogOut, Menu, MoonStar, PanelLeftClose, PanelLeftOpen, Search, Shield, SunMedium } from 'lucide-react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { http } from '../api/http'
 import { Button } from '../components/ui/Button'
 import { ToastCenter } from '../components/ui/ToastCenter'
 import { useAppStore } from '../store/useAppStore'
@@ -30,7 +32,7 @@ function SidebarLink({ item, collapsed, onNavigate }) {
   )
 }
 
-function ModuleHeader() {
+function ModuleHeader({ schoolName }) {
   const location = useLocation()
   const parts = location.pathname.split('/').filter(Boolean)
 
@@ -65,7 +67,7 @@ function ModuleHeader() {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-4 sm:px-6">
       <div>
-        <p className="text-xs uppercase tracking-[0.28em] text-[var(--text-muted)]">Bluecrest Secondary School</p>
+        <p className="text-xs uppercase tracking-[0.28em] text-[var(--text-muted)]">{schoolName || 'School name not configured'}</p>
         <h1 className="text-2xl font-semibold tracking-tight text-[var(--text)] capitalize">{label}</h1>
       </div>
     </div>
@@ -75,6 +77,8 @@ function ModuleHeader() {
 export function AppShell() {
   const navigate = useNavigate()
   const user = useAppStore((state) => state.user)
+  const schoolName = useAppStore((state) => state.schoolName)
+  const setSchoolName = useAppStore((state) => state.setSchoolName)
   const theme = useAppStore((state) => state.theme)
   const toggleTheme = useAppStore((state) => state.toggleTheme)
   const sidebarCollapsed = useAppStore((state) => state.sidebarCollapsed)
@@ -87,6 +91,16 @@ export function AppShell() {
 
   const role = user?.role ?? 'guest'
   const visibleNavigation = getSidebarNavigation(role)
+
+  useEffect(() => {
+    let active = true
+    http.get('/schools').then((response) => {
+      if (active) setSchoolName(response.data?.school?.school_name ?? '')
+    }).catch(() => {
+      if (active) setSchoolName('')
+    })
+    return () => { active = false }
+  }, [setSchoolName])
 
   function handleLogout() {
     logout()
@@ -122,7 +136,7 @@ export function AppShell() {
             {!sidebarCollapsed ? (
               <div>
                 <p className="text-xs uppercase tracking-[0.28em] text-[var(--text-muted)]">School Portal</p>
-                <p className="font-semibold text-[var(--text)]">Bluecrest SRMS</p>
+                <p className="font-semibold text-[var(--text)]">{schoolName ? `${schoolName} SRMS` : 'SRMS'}</p>
               </div>
             ) : null}
           </div>
@@ -163,7 +177,7 @@ export function AppShell() {
         </Button>
 
         <footer className={classNames('mt-4 border-t border-[var(--border)] pt-4 text-xs text-[var(--text-muted)]', sidebarCollapsed ? 'lg:text-center' : '')}>
-          {!sidebarCollapsed ? '© 2026 Bluecrest Secondary School' : '© 2026'}
+          {!sidebarCollapsed ? `© 2026 ${schoolName || 'School'}` : '© 2026'}
         </footer>
       </aside>
 
@@ -221,7 +235,7 @@ export function AppShell() {
           </div>
         </header>
 
-        <ModuleHeader />
+          <ModuleHeader schoolName={schoolName} />
 
         <main className="srms-scrollbar flex-1 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8">
           <Outlet />

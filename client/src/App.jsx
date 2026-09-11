@@ -32,6 +32,7 @@ import { AdminExaminations } from './pages/admin/AdminExaminations'
 import { AdminMarks } from './pages/admin/AdminMarks'
 import { AdminResults } from './pages/admin/AdminResults'
 import { AdminNotifications } from './pages/admin/AdminNotifications'
+import { AdminUsers } from './pages/admin/AdminUsers'
 import { AdminSettings } from './pages/admin/AdminSettings'
 import { ModulePage } from './pages/modules/ModulePage'
 import { LoginPage } from './pages/auth/LoginPage'
@@ -117,6 +118,7 @@ function App() {
           <Route path="/admin/marks" element={<AdminMarks />} />
           <Route path="/admin/results" element={<AdminResults />} />
           <Route path="/admin/notifications" element={<AdminNotifications />} />
+          <Route path="/admin/users" element={<AdminUsers />} />
           <Route path="/admin/settings" element={<AdminSettings />} />
           {moduleRoutes.map((route) => (
             <Route key={route.path} path={`/${route.path}`} element={<ModulePage route={route} />} />

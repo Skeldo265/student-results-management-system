@@ -6,8 +6,6 @@ import { QuickActions } from '../../components/dashboard/QuickActions'
 import { RecentActivity } from '../../components/dashboard/RecentActivity'
 import { StatCard } from '../../components/dashboard/StatCard'
 
-const schoolName = 'Bluecrest Secondary School'
-
 const stats = [
   { label: 'Current Class', value: 'Form 3 Science', icon: GraduationCap, change: 'Academic year 2026/2027', tone: 'info', subtext: 'Section and stream placement' },
   { label: 'Subjects', value: '8', icon: BookOpen, change: 'Core + electives', tone: 'neutral', subtext: 'Registered subject list' },
@@ -44,6 +42,7 @@ const activityItems = [
 
 export function StudentDashboard() {
   const user = useAppStore((state) => state.user)
+  const schoolName = useAppStore((state) => state.schoolName)
 
   return (
     <div className="space-y-6">
@@ -59,7 +58,7 @@ export function StudentDashboard() {
             </div>
             <div className="flex flex-wrap gap-3 text-sm text-[var(--text-muted)]">
               <span className="rounded-full border border-[var(--border)] px-3 py-1.5">Student ID: SRMS-2026-0142</span>
-              <span className="rounded-full border border-[var(--border)] px-3 py-1.5">School: {schoolName}</span>
+              <span className="rounded-full border border-[var(--border)] px-3 py-1.5">School: {schoolName || 'Not configured'}</span>
             </div>
           </div>
 

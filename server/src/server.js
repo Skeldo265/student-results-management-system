@@ -1,10 +1,22 @@
 const app = require("./app");
 const pool = require("../config/database");
+const fs = require("fs");
+const path = require("path");
 
 const PORT = process.env.PORT || 5000;
 
+const applySchema = async () => {
+    const schemaDirectory = path.resolve(__dirname, "../../database/schema");
+    const schemaFiles = fs.readdirSync(schemaDirectory).filter((file) => /^\d+_.*\.sql$/.test(file)).sort();
+
+    for (const file of schemaFiles) {
+        await pool.query(fs.readFileSync(path.join(schemaDirectory, file), "utf8"));
+    }
+};
+
 const startServer = async () => {
     try {
+        await applySchema();
         await pool.query("SELECT NOW()");
 
         console.log("PostgreSQL database connected");

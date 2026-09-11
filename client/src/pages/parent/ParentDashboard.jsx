@@ -7,8 +7,6 @@ import { RecentActivity } from '../../components/dashboard/RecentActivity'
 import { StatCard } from '../../components/dashboard/StatCard'
 import { Select } from '../../components/ui/Select'
 
-const schoolName = 'Bluecrest Secondary School'
-
 const stats = [
   { label: 'Average Score', value: '78%', icon: TrendingUp, change: '+3%', tone: 'success', subtext: 'Current academic average' },
   { label: 'Overall Grade', value: 'B+', icon: BookOpen, change: 'Good standing', tone: 'success', subtext: 'Latest grade summary' },
@@ -44,6 +42,7 @@ const quickActions = [
 
 export function ParentDashboard() {
   const user = useAppStore((state) => state.user)
+  const schoolName = useAppStore((state) => state.schoolName)
 
   return (
     <div className="space-y-6">
@@ -58,7 +57,7 @@ export function ParentDashboard() {
               </p>
             </div>
             <div className="flex flex-wrap gap-3 text-sm text-[var(--text-muted)]">
-              <span className="rounded-full border border-[var(--border)] px-3 py-1.5">School: {schoolName}</span>
+              <span className="rounded-full border border-[var(--border)] px-3 py-1.5">School: {schoolName || 'Not configured'}</span>
               <span className="rounded-full border border-[var(--border)] px-3 py-1.5">Academic year: 2026/2027</span>
             </div>
           </div>

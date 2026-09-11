@@ -90,6 +90,7 @@ async function releaseResultNotifications({ resultSummaryId, schoolId, userId })
                     CONCAT_WS(' ', g.first_name, g.last_name) AS guardian_name,
                     g.primary_phone,
                     g.email,
+                    g.whatsapp_phone,
                     gp.preferred_channel,
                     sg.is_primary_contact
                 FROM student_guardians sg

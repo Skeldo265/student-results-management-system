@@ -22,7 +22,7 @@ const adminNavigation = [
   { label: 'Marks', path: '/admin/marks', icon: ClipboardCheck },
   { label: 'Results', path: '/admin/results', icon: BarChart3 },
   { label: 'Notifications', path: '/admin/notifications', icon: MessageSquareMore },
-  { label: 'Users', path: '/users', icon: ShieldUser },
+  { label: 'Users', path: '/admin/users', icon: ShieldUser },
   { label: 'Settings', path: '/admin/settings', icon: Settings },
 ]
 

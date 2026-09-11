@@ -9,7 +9,7 @@ import { Input } from '../../components/ui/Input'
 import { Modal } from '../../components/ui/Modal'
 import { Select } from '../../components/ui/Select'
 
-const initialForm = { firstName: '', middleName: '', lastName: '', dateOfBirth: '', gender: 'male', studentId: '', admissionDate: '', academicYearId: '', classGroupId: '', enrollmentDate: '', enrollmentStatus: 'active', guardian: { firstName: '', lastName: '', relationshipType: '', phone: '', email: '', preferredChannel: 'sms' } }
+const initialForm = { firstName: '', middleName: '', lastName: '', dateOfBirth: '', gender: 'male', studentId: '', admissionDate: '', academicYearId: '', classGroupId: '', enrollmentDate: '', enrollmentStatus: 'active', guardian: { firstName: '', lastName: '', relationshipType: '', phone: '', whatsapp: '', email: '', preferredChannel: 'sms', secondaryChannel: '' } }
 const errorText = (error, fallback) => error.response?.data?.message ?? fallback
 
 export function AdminStudents() {
@@ -22,12 +22,13 @@ export function AdminStudents() {
 	const [detail, setDetail] = useState(null)
 
 	async function loadStudents() {
-		try {
-			const [studentsResponse, optionsResponse] = await Promise.all([http.get('/admin/students'), http.get('/admin/students/setup-options')])
-			setStudents(studentsResponse.data?.data?.students ?? [])
-			setOptions(optionsResponse.data?.data ?? { academicYears: [], classes: [] })
-			setState({ loading: false, error: '', saving: false })
-		} catch (error) { setState({ loading: false, error: errorText(error, 'Unable to load students.'), saving: false }) }
+		const [studentsResponse, optionsResponse] = await Promise.allSettled([http.get('/admin/students'), http.get('/admin/students/setup-options')])
+		const errors = []
+		if (studentsResponse.status === 'fulfilled') setStudents(studentsResponse.value.data?.data?.students ?? [])
+		else errors.push(errorText(studentsResponse.reason, 'Unable to load students.'))
+		if (optionsResponse.status === 'fulfilled') setOptions(optionsResponse.value.data?.data ?? { academicYears: [], classes: [] })
+		else errors.push(errorText(optionsResponse.reason, 'Unable to load student setup options.'))
+		setState({ loading: false, error: errors.join(' '), saving: false })
 	}
 
 	useEffect(() => { loadStudents() }, [])
@@ -41,7 +42,7 @@ export function AdminStudents() {
 
 	async function saveStudent(event) {
 		event.preventDefault(); setState((current) => ({ ...current, saving: true, error: '' }))
-		try { await http.post('/admin/students', form); setModal(false); setForm(initialForm); await loadStudents() } catch (error) { setState((current) => ({ ...current, saving: false, error: errorText(error, 'Unable to create student.') })) }
+		try { await http.post('/admin/students', { ...form, guardians: [form.guardian] }); setModal(false); setForm(initialForm); await loadStudents() } catch (error) { setState((current) => ({ ...current, saving: false, error: errorText(error, 'Unable to create student.') })) }
 	}
 
 	async function openDetails(student) {

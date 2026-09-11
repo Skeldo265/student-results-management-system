@@ -15,6 +15,9 @@ const { getStudentSetupOptions, listStudents, getStudent, createStudent } = requ
 const { getExaminationSetupOptions, listExaminations, createTerm, createExamType, createExamination, getExamination, addExamSubject, updateExaminationStatus } = require("../controllers/adminExaminationController");
 const { getAdminMarkProgress, reopenMarks } = require("../controllers/markEntryController");
 const { listResults, calculateResults, getResultDetails, setResultStatus, printResults } = require("../controllers/adminResultController");
+const { listNotifications, getNotification, getNotificationOptions, createNotification, retryNotification } = require("../controllers/adminNotificationController");
+const { listUsers, getUser, createUser, updateUser, updateUserStatus, resetPassword } = require("../controllers/adminUserController");
+const { getSettings, updateSchool, updateAcademic, updateResults, updateNotifications, updateSecurity, updateSystem } = require("../controllers/adminSettingsController");
 
 const router = express.Router();
 router.use(requireAuth);
@@ -53,6 +56,24 @@ router.post("/classes", createClass);
 router.patch("/classes/:classId", updateClass);
 router.post("/classes/:classId/deactivate", deactivateClass);
 router.post("/results/:resultSummaryId/release", releaseResult);
+router.get("/users/:userId", getUser);
+router.get("/users", listUsers);
+router.post("/users", createUser);
+router.put("/users/:userId", updateUser);
+router.patch("/users/:userId/status", updateUserStatus);
+router.post("/users/:userId/reset-password", resetPassword);
+router.get("/settings", getSettings);
+router.put("/settings/school", updateSchool);
+router.put("/settings/academic", updateAcademic);
+router.put("/settings/results", updateResults);
+router.put("/settings/notifications", updateNotifications);
+router.put("/settings/security", updateSecurity);
+router.put("/settings/system", updateSystem);
+router.get("/notifications/options", getNotificationOptions);
+router.get("/notifications/:notificationId", getNotification);
+router.get("/notifications", listNotifications);
+router.post("/notifications", createNotification);
+router.post("/notifications/:notificationId/retry", retryNotification);
 router.get("/:resource", (req, res, next) => {
 	if (!["students", "teachers", "classes", "subjects", "examinations", "marks", "results", "notifications", "settings"].includes(req.params.resource)) {
 		return res.status(404).json({ success: false, message: "Admin resource not found." });

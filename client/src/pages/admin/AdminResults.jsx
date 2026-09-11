@@ -16,12 +16,14 @@ export function AdminResults() {
 	const [detail, setDetail] = useState(null)
 
 	async function loadResults() {
-		try {
-			const [resultResponse, examResponse] = await Promise.all([http.get('/admin/results'), http.get('/admin/examinations')])
-			setResults(resultResponse.data?.data?.results ?? [])
-			setExaminations(examResponse.data?.data?.examinations ?? [])
-			setState({ loading: false, error: '', busy: '' })
-		} catch (error) { setState({ loading: false, error: errorText(error, 'Unable to load results.'), busy: '' }) }
+		setState((current) => ({ ...current, loading: true, error: '' }))
+		const [resultResponse, examResponse] = await Promise.allSettled([http.get('/admin/results'), http.get('/admin/examinations')])
+		const errors = []
+		if (resultResponse.status === 'fulfilled') setResults(resultResponse.value.data?.data?.results ?? [])
+		else errors.push(errorText(resultResponse.reason, 'Unable to load results.'))
+		if (examResponse.status === 'fulfilled') setExaminations(examResponse.value.data?.data?.examinations ?? [])
+		else errors.push(errorText(examResponse.reason, 'Unable to load examinations.'))
+		setState({ loading: false, error: errors.join(' '), busy: '' })
 	}
 
 	useEffect(() => { loadResults() }, [])

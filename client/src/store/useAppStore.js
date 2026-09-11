@@ -77,6 +77,7 @@ export const useAppStore = create((set, get) => ({
   authToken: initialToken,
   isAuthenticated: Boolean(initialToken),
   user: initialUser,
+  schoolName: '',
   notifications: [
     { id: 'ntf-1', title: 'Results approved', detail: 'Form 3 Science results were approved at 09:14.' },
     { id: 'ntf-2', title: 'New student added', detail: 'A transfer student was successfully onboarded.' },
@@ -127,6 +128,9 @@ export const useAppStore = create((set, get) => ({
     if (localStorageApi?.getItem('srms-user')) localStorageApi.setItem('srms-user', JSON.stringify(nextUser))
     if (sessionStorageApi?.getItem('srms-user')) sessionStorageApi.setItem('srms-user', JSON.stringify(nextUser))
     set({ user: nextUser })
+  },
+  setSchoolName(schoolName) {
+    set({ schoolName: schoolName ?? '' })
   },
   logout() {
     clearAuthStorage()
