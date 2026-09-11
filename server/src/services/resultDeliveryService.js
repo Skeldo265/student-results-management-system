@@ -21,10 +21,12 @@ async function releaseResultNotifications({ resultSummaryId, schoolId, userId })
                     srs.average_percentage,
                     srs.overall_grade_letter,
                     CONCAT_WS(' ', s.first_name, s.middle_name, s.last_name) AS student_name,
-                    cg.name AS class_name,
-                    sch.name AS school_name,
-                    ay.name AS academic_year_name,
-                    at.name AS academic_term_name
+                    cg.class_name,
+                    sch.school_name,
+                    ay.year_label AS academic_year_name,
+                    at.term_name AS academic_term_name,
+                    srs.result_status,
+                    srs.is_locked
                 FROM student_result_summaries srs
                 JOIN students s ON s.id = srs.student_id
                 JOIN class_groups cg ON cg.id = srs.class_group_id
@@ -46,10 +48,16 @@ async function releaseResultNotifications({ resultSummaryId, schoolId, userId })
         }
 
         const summary = summaryResult.rows[0];
+        if (summary.result_status !== "approved" || !summary.is_locked) {
+            const error = new Error("Result must be approved before release.");
+            error.statusCode = 409;
+            throw error;
+        }
         const publicationResult = await client.query(
             `
                 UPDATE student_result_summaries
                 SET is_published = TRUE,
+                    result_status = 'released',
                     published_at = NOW(),
                     published_by_user_id = $2
                 WHERE id = $1 AND is_published = FALSE
@@ -66,11 +74,11 @@ async function releaseResultNotifications({ resultSummaryId, schoolId, userId })
 
         const subjectsResult = await client.query(
             `
-                SELECT sub.name, srsu.percentage_score, srsu.grade_letter
+                SELECT sub.subject_name, srsu.percentage_score, srsu.grade_letter
                 FROM student_result_subjects srsu
                 JOIN subjects sub ON sub.id = srsu.subject_id
                 WHERE srsu.result_summary_id = $1
-                ORDER BY sub.name
+                ORDER BY sub.subject_name
             `,
             [resultSummaryId]
         );
@@ -81,7 +89,6 @@ async function releaseResultNotifications({ resultSummaryId, schoolId, userId })
                     g.id,
                     CONCAT_WS(' ', g.first_name, g.last_name) AS guardian_name,
                     g.primary_phone,
-                    g.whatsapp_phone,
                     g.email,
                     gp.preferred_channel,
                     sg.is_primary_contact
@@ -104,7 +111,7 @@ async function releaseResultNotifications({ resultSummaryId, schoolId, userId })
             `Class: ${summary.class_name}`,
             `Term: ${summary.academic_term_name}, ${summary.academic_year_name}`,
             ...subjectsResult.rows.map((subject) =>
-                `${subject.name}: ${subject.percentage_score}%${subject.grade_letter ? ` (${subject.grade_letter})` : ""}`
+                `${subject.subject_name}: ${subject.percentage_score}%${subject.grade_letter ? ` (${subject.grade_letter})` : ""}`
             ),
             `Average: ${summary.average_percentage}%${summary.overall_grade_letter ? ` (${summary.overall_grade_letter})` : ""}`,
         ].join("\n");

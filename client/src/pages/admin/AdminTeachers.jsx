@@ -38,17 +38,17 @@ export function AdminTeachers() {
 		} catch (error) {
 			setState((current) => ({ ...current, saving: false, error: error.response?.data?.message ?? 'Unable to create teacher.' }))
 		}
+	}
 
-		async function saveAssignment(event) {
-			event.preventDefault()
-			setState((current) => ({ ...current, assigning: true, error: '' }))
-			try {
-				await http.post('/admin/teacher-assignments', assignment)
-				setAssignment({ teacherId: '', subjectId: '', classGroupId: '', academicYearId: '' })
-				setState((current) => ({ ...current, assigning: false }))
-			} catch (error) {
-				setState((current) => ({ ...current, assigning: false, error: error.response?.data?.message ?? 'Unable to create assignment.' }))
-			}
+	async function saveAssignment(event) {
+		event.preventDefault()
+		setState((current) => ({ ...current, assigning: true, error: '' }))
+		try {
+			await http.post('/admin/teacher-assignments', assignment)
+			setAssignment({ teacherId: '', subjectId: '', classGroupId: '', academicYearId: '' })
+			setState((current) => ({ ...current, assigning: false }))
+		} catch (error) {
+			setState((current) => ({ ...current, assigning: false, error: error.response?.data?.message ?? 'Unable to create assignment.' }))
 		}
 	}
 
