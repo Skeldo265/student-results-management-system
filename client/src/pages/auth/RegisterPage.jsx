@@ -2,173 +2,45 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '../../components/ui/Button'
 import { Input } from '../../components/ui/Input'
-import { Select } from '../../components/ui/Select'
-import { useAppStore } from '../../store/useAppStore'
-import { registerUser } from '../../services/authService'
 import { AuthFormShell } from './AuthFormShell'
 import { ShieldAlert } from 'lucide-react'
-
-const initialValues = {
-  fullName: '',
-  email: '',
-  role: 'teacher',
-  password: '',
-}
+import { registerParent } from '../../services/authService'
 
 export function RegisterPage() {
   const navigate = useNavigate()
-  const pushToast = useAppStore((state) => state.pushToast)
-  const [values, setValues] = useState(initialValues)
-  const [errors, setErrors] = useState({})
-  const [formError, setFormError] = useState('')
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [values, setValues] = useState({ studentId: '', fullName: '', email: '', phone: '', password: '' })
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
 
-  function validate(nextValues) {
-    const nextErrors = {}
-
-    if (!nextValues.fullName.trim()) {
-      nextErrors.fullName = 'Full name is required'
-    }
-
-    if (!nextValues.email.trim()) {
-      nextErrors.email = 'Email is required'
-    }
-
-    if (!nextValues.password.trim()) {
-      nextErrors.password = 'Password is required'
-    } else if (nextValues.password.length < 8) {
-      nextErrors.password = 'Password must be at least 8 characters'
-    }
-
-    return nextErrors
+  async function submit(event) {
+    event.preventDefault()
+    setSaving(true)
+    setError('')
+    try {
+      await registerParent(values)
+      navigate('/login')
+    } catch (requestError) { setError(requestError.message) } finally { setSaving(false) }
   }
 
-  function handleChange(event) {
-  const { name, value } = event.target
-
-  setValues((current) => ({
-    ...current,
-    [name]: value,
-  }))
-
-  setErrors((current) => ({
-    ...current,
-    [name]: undefined,
-  }))
-
-  setFormError('')
-}
-
-  async function onSubmit(event) {
-  event.preventDefault()
-
-  const nextErrors = validate(values)
-  setErrors(nextErrors)
-  setFormError('')
-
-  if (Object.keys(nextErrors).length) {
-    return
-  }
-
-  setIsSubmitting(true)
-
-  try {
-    const response = await registerUser({
-      fullName: values.fullName.trim(),
-      email: values.email.trim(),
-      password: values.password,
-      role: values.role,
-    })
-
-    if (!response?.success) {
-      throw new Error(response?.message || 'Unable to create account.')
-    }
-
-    pushToast({
-      type: 'success',
-      title: 'Account created',
-      description: 'Your account has been created successfully.',
-    })
-
-    navigate('/login')
-  } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'Unable to create account right now.'
-
-    setFormError(message)
-
-    pushToast({
-      type: 'error',
-      title: 'Registration failed',
-      description: message,
-    })
-  } finally {
-    setIsSubmitting(false)
-    }
-  }
   return (
     <AuthFormShell
-      title="Create your SRMS account"
-      subtitle="Set up a role-based school account for the future authentication experience."
-      primaryAction={
-        <Button className="w-full" type="submit" form="register-form" disabled={isSubmitting} loading={isSubmitting}>
-          {isSubmitting ? 'Creating account...' : 'Create account'}
-        </Button>
-      }
+      title="Parent portal registration"
+      subtitle="Use the Student ID already issued by the school. Your guardian details must already be linked to that student record."
       helperText="Already have an account?"
       helperLink={{ to: '/login', label: 'Sign in' }}
     >
-      {formError ? (
-        <div className="mb-4 flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+      <form className="space-y-4" onSubmit={submit}>
+        <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
-          <p>{formError}</p>
+          <p>Students do not create accounts. Parents use this portal only to view their linked child records and published results.</p>
         </div>
-      ) : null}
-      <form id="register-form" className="space-y-4" onSubmit={onSubmit}>
-        <Input
-          label="Full name"
-          name="fullName"
-          value={values.fullName}
-          onChange={handleChange}
-          placeholder="Enter Your Full Name"
-          error={errors.fullName}
-          required
-        />
-        <Input
-          label="Email address"
-          type="email"
-          name="email"
-          value={values.email}
-          onChange={handleChange}
-          placeholder="name@school.edu"
-          error={errors.email}
-          required
-        />
-        <Select
-          label="Role"
-          name="role"
-          value={values.role}
-          onChange={handleChange}
-          options={[
-            { value: 'admin', label: 'Administrator' },
-            { value: 'teacher', label: 'Teacher' },
-            { value: 'student', label: 'Student' },
-            { value: 'parent', label: 'Parent' },
-          ]}
-          placeholder="Select your role"
-        />
-        <Input
-          label="Password"
-          type="password"
-          name="password"
-          value={values.password}
-          onChange={handleChange}
-          placeholder="Create a secure password"
-          error={errors.password}
-          required
-        />
+        {error ? <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
+        <Input label="Student ID / admission number" required value={values.studentId} onChange={(event) => setValues({ ...values, studentId: event.target.value })} />
+        <Input label="Guardian full name" required value={values.fullName} onChange={(event) => setValues({ ...values, fullName: event.target.value })} />
+        <Input label="Email address" type="email" required value={values.email} onChange={(event) => setValues({ ...values, email: event.target.value })} />
+        <Input label="Phone number" value={values.phone} onChange={(event) => setValues({ ...values, phone: event.target.value })} />
+        <Input label="Password" type="password" minLength="8" required value={values.password} onChange={(event) => setValues({ ...values, password: event.target.value })} />
+        <Button className="w-full" type="submit" loading={saving}>Create parent portal account</Button>
       </form>
     </AuthFormShell>
   )

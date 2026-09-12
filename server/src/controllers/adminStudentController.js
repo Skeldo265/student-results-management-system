@@ -114,4 +114,28 @@ async function createStudent(req, res) {
     }
 }
 
-module.exports = { getStudentSetupOptions, listStudents, getStudent, createStudent };
+async function getTeacherStudentPermissions(req, res) {
+    try {
+        const [permission, teachers] = await Promise.all([
+            pool.query(`SELECT allow_all_teachers FROM school_teacher_student_permissions WHERE school_id = $1`, [req.user.schoolId]),
+            pool.query(`SELECT t.id, t.first_name, t.last_name, t.employee_number, EXISTS (SELECT 1 FROM school_teacher_student_permission_grants g WHERE g.school_id = t.school_id AND g.teacher_id = t.id) AS allowed FROM teachers t WHERE t.school_id = $1 AND t.deleted_at IS NULL ORDER BY t.last_name, t.first_name`, [req.user.schoolId]),
+        ]);
+        return res.json({ success: true, data: { allowAllTeachers: permission.rows[0]?.allow_all_teachers ?? false, teachers: teachers.rows } });
+    } catch (error) { console.error("Get teacher student permissions error:", error); return res.status(500).json({ success: false, message: "Unable to load teacher permissions." }); }
+}
+
+async function updateTeacherStudentPermissions(req, res) {
+    const allowAllTeachers = Boolean(req.body.allowAllTeachers);
+    const teacherIds = Array.isArray(req.body.teacherIds) ? req.body.teacherIds.filter(Boolean) : [];
+    const client = await pool.connect();
+    try {
+        await client.query("BEGIN");
+        await client.query(`INSERT INTO school_teacher_student_permissions (school_id, allow_all_teachers, updated_by_user_id) VALUES ($1,$2,$3) ON CONFLICT (school_id) DO UPDATE SET allow_all_teachers = EXCLUDED.allow_all_teachers, updated_by_user_id = EXCLUDED.updated_by_user_id, updated_at = NOW()`, [req.user.schoolId, allowAllTeachers, req.user.id]);
+        await client.query(`DELETE FROM school_teacher_student_permission_grants WHERE school_id = $1`, [req.user.schoolId]);
+        if (!allowAllTeachers && teacherIds.length) await client.query(`INSERT INTO school_teacher_student_permission_grants (school_id, teacher_id, granted_by_user_id) SELECT $1, t.id, $3 FROM teachers t WHERE t.school_id = $1 AND t.id = ANY($2::uuid[]) AND t.deleted_at IS NULL`, [req.user.schoolId, teacherIds, req.user.id]);
+        await client.query("COMMIT");
+        return res.json({ success: true, message: allowAllTeachers ? "All teachers can now add students." : "Selected teacher permissions saved." });
+    } catch (error) { await client.query("ROLLBACK"); console.error("Update teacher student permissions error:", error); return res.status(500).json({ success: false, message: "Unable to save teacher permissions." }); } finally { client.release(); }
+}
+
+module.exports = { getStudentSetupOptions, listStudents, getStudent, createStudent, getTeacherStudentPermissions, updateTeacherStudentPermissions };

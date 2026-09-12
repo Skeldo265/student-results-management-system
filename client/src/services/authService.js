@@ -51,3 +51,13 @@ export function getDashboardPathForRole(role) {
       return '/admin/dashboard'
   }
 }
+
+export async function registerParent(payload) {
+  try {
+    const response = await http.post('/auth/register/parent', payload)
+    return response.data
+  } catch (error) {
+    const message = error.response?.data?.message
+    throw new Error(message || 'Unable to create parent portal account right now.')
+  }
+}

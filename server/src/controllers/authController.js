@@ -213,6 +213,10 @@ async function login(req, res) {
 
 async function register(req, res) {
     const { fullName, email, role, password } = req.body;
+    return res.status(403).json({
+        success: false,
+        message: "Public registration is disabled. An administrator must create staff accounts and school staff must register students.",
+    });
 
     // Every account is registered directly into the single school this
     // backend serves, and gets its role-specific profile row created in
@@ -383,6 +387,59 @@ async function register(req, res) {
     }
 }
 
+async function registerParent(req, res) {
+    const { studentId, fullName, email, phone, password } = req.body;
+    if (!studentId || !fullName || !email || !password || (!phone && !email)) {
+        return res.status(400).json({ success: false, message: "Student ID, guardian name, email, and password are required." });
+    }
+    if (password.length < 8) return res.status(400).json({ success: false, message: "Password must be at least 8 characters." });
+    const client = await pool.connect();
+    try {
+        const schoolId = await getSchoolId();
+        await client.query("BEGIN");
+        const guardianResult = await client.query(`
+            SELECT g.id AS guardian_id, g.user_id
+            FROM student_admissions sa
+            JOIN students s ON s.id = sa.student_id AND s.school_id = sa.school_id AND s.deleted_at IS NULL
+            JOIN student_guardians sg ON sg.student_id = s.id AND sg.school_id = sa.school_id AND sg.can_receive_general_notifications = TRUE
+            JOIN guardians g ON g.id = sg.guardian_id AND g.school_id = sa.school_id AND g.is_active = TRUE AND g.deleted_at IS NULL
+            WHERE sa.school_id = $1 AND sa.admission_number = $2
+              AND (LOWER(TRIM(CONCAT_WS(' ', g.first_name, g.last_name))) = LOWER(TRIM($3))
+                   OR LOWER(g.email::text) = LOWER(TRIM($4))
+                   OR g.primary_phone = $5)
+            ORDER BY sg.is_primary_contact DESC
+            LIMIT 1`, [schoolId, studentId.trim(), fullName.trim(), email.trim(), phone?.trim() || null]);
+        if (!guardianResult.rows[0]) {
+            await client.query("ROLLBACK");
+            return res.status(403).json({ success: false, message: "No matching guardian record was found for that student ID. Ask the school to add your contact details first." });
+        }
+        const guardian = guardianResult.rows[0];
+        if (guardian.user_id) {
+            await client.query("ROLLBACK");
+            return res.status(409).json({ success: false, message: "This guardian contact already has a parent portal account." });
+        }
+        const existing = await client.query("SELECT id FROM users WHERE email = $1 AND deleted_at IS NULL LIMIT 1", [email.trim().toLowerCase()]);
+        if (existing.rows[0]) {
+            await client.query("ROLLBACK");
+            return res.status(409).json({ success: false, message: "That email is already in use." });
+        }
+        const roleResult = await client.query("SELECT id FROM roles WHERE role_code = 'parent' AND is_active = TRUE AND deleted_at IS NULL LIMIT 1");
+        if (!roleResult.rows[0]) throw Object.assign(new Error("Parent portal role is not configured."), { statusCode: 503 });
+        const passwordHash = await bcrypt.hash(password, 12);
+        const user = (await client.query(`INSERT INTO users (school_id, email, username, phone_number, password_hash, account_status, must_change_password) VALUES ($1,$2,$3,$4,$5,'active',FALSE) RETURNING id`, [schoolId, email.trim().toLowerCase(), email.trim().toLowerCase().split("@")[0], phone?.trim() || null, passwordHash])).rows[0];
+        await client.query("INSERT INTO user_roles (user_id, role_id, school_id) VALUES ($1,$2,$3)", [user.id, roleResult.rows[0].id, schoolId]);
+        await client.query("UPDATE guardians SET user_id = $1, updated_at = NOW() WHERE id = $2", [user.id, guardian.guardian_id]);
+        await client.query("COMMIT");
+        return res.status(201).json({ success: true, message: "Parent portal account created. You can now sign in." });
+    } catch (error) {
+        await client.query("ROLLBACK");
+        if (error.code === "23505") return res.status(409).json({ success: false, message: "That email or phone number is already in use." });
+        if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
+        console.error("Parent registration error:", error);
+        return res.status(500).json({ success: false, message: "Unable to create parent portal account." });
+    } finally { client.release(); }
+}
+
 /*
  * Manual repair utility for legacy teacher accounts.
  * The system currently operates as a single-school system.
@@ -457,4 +514,5 @@ module.exports = {
     login,
     register,
     setTeacherSchool,
+    registerParent,
 };

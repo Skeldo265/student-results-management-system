@@ -42,6 +42,7 @@ async function getUser(schoolId, userId) {
 }
 
 async function createUser({ schoolId, createdByUserId, fullName, email, role, password, status = "active" }) {
+    if (role === "admin") throw Object.assign(new Error("Administrator accounts must be provisioned directly in the database."), { statusCode: 403 });
     const validationError = validateInput({ fullName, email, role, password, status });
     if (validationError) throw Object.assign(new Error(validationError), { statusCode: 400 });
     const { firstName, lastName } = splitName(fullName);

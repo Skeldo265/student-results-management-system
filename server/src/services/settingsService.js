@@ -8,6 +8,13 @@ const defaults = {
 };
 
 function mergeDefaults(value, fallback) { return { ...fallback, ...(value || {}) }; }
+function monthDate(value, fallback) {
+    const match = /^\d{4}-\d{2}$/.test(String(value || "")) ? String(value) : fallback;
+    return match ? `${match}-01` : null;
+}
+function monthValue(value) {
+    return value ? String(value).slice(0, 7) : "";
+}
 
 async function getSettings(schoolId) {
     const [schoolResult, settingsResult, yearsResult, termsResult, gradingResult] = await Promise.all([
@@ -28,7 +35,7 @@ async function getSettings(schoolId) {
         logoUrl: schoolRow.logo_url || "",
     } : null;
     const settings = settingsResult.rows[0] || null;
-    const academic = settings ? { startMonth: settings.academic_year_start_month, endMonth: settings.academic_year_end_month, currentAcademicYearId: yearsResult.rows.find((year) => year.is_current)?.id || null, currentTermId: termsResult.rows.find((term) => term.is_current)?.id || null } : null;
+    const academic = settings ? { startDate: monthValue(settings.academic_year_start_date), endDate: monthValue(settings.academic_year_end_date), startMonth: settings.academic_year_start_month, endMonth: settings.academic_year_end_month, currentAcademicYearId: yearsResult.rows.find((year) => year.is_current)?.id || null, currentTermId: termsResult.rows.find((term) => term.is_current)?.id || null } : null;
     const resultConfig = mergeDefaults(settings?.academic_configuration?.results, defaults.results);
     resultConfig.grades = gradingResult.rows.length ? gradingResult.rows : resultConfig.grades;
     return { school, academic, results: settings ? resultConfig : null, notifications: settings ? mergeDefaults({ allowSms: settings.enable_result_sms, allowWhatsapp: settings.enable_result_whatsapp, allowEmail: settings.enable_result_email, ...settings.communication_configuration }, defaults.notifications) : null, security: settings ? mergeDefaults(settings.academic_configuration?.security, defaults.security) : null, system: settings ? mergeDefaults(settings.academic_configuration?.system, defaults.system) : null, options: { years: yearsResult.rows, terms: termsResult.rows } };
@@ -46,7 +53,11 @@ async function updateSchool(schoolId, input) {
 }
 
 async function upsertSettings(schoolId, values) {
-    await pool.query(`INSERT INTO school_settings (school_id, academic_year_start_month, academic_year_end_month, enable_positioning, enable_report_card_publishing, enable_result_sms, enable_result_email, enable_result_whatsapp, academic_configuration, communication_configuration) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (school_id) DO UPDATE SET academic_year_start_month = EXCLUDED.academic_year_start_month, academic_year_end_month = EXCLUDED.academic_year_end_month, enable_positioning = EXCLUDED.enable_positioning, enable_report_card_publishing = EXCLUDED.enable_report_card_publishing, enable_result_sms = EXCLUDED.enable_result_sms, enable_result_email = EXCLUDED.enable_result_email, enable_result_whatsapp = EXCLUDED.enable_result_whatsapp, academic_configuration = EXCLUDED.academic_configuration, communication_configuration = EXCLUDED.communication_configuration, updated_at = NOW()`, [schoolId, values.startMonth || 1, values.endMonth || 12, values.calculatePositions ?? true, values.generatePrintSheets ?? true, values.allowSms ?? true, values.allowEmail ?? true, values.allowWhatsapp ?? true, JSON.stringify(values.configuration || {}), JSON.stringify(values.communication || {})]);
+    const startDate = monthDate(values.startDate, "2026-01");
+    const endDate = monthDate(values.endDate, "2026-12");
+    const startMonth = Number(startDate.slice(5, 7));
+    const endMonth = Number(endDate.slice(5, 7));
+    await pool.query(`INSERT INTO school_settings (school_id, academic_year_start_month, academic_year_end_month, academic_year_start_date, academic_year_end_date, enable_positioning, enable_report_card_publishing, enable_result_sms, enable_result_email, enable_result_whatsapp, academic_configuration, communication_configuration) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT (school_id) DO UPDATE SET academic_year_start_month = EXCLUDED.academic_year_start_month, academic_year_end_month = EXCLUDED.academic_year_end_month, academic_year_start_date = EXCLUDED.academic_year_start_date, academic_year_end_date = EXCLUDED.academic_year_end_date, enable_positioning = EXCLUDED.enable_positioning, enable_report_card_publishing = EXCLUDED.enable_report_card_publishing, enable_result_sms = EXCLUDED.enable_result_sms, enable_result_email = EXCLUDED.enable_result_email, enable_result_whatsapp = EXCLUDED.enable_result_whatsapp, academic_configuration = EXCLUDED.academic_configuration, communication_configuration = EXCLUDED.communication_configuration, updated_at = NOW()`, [schoolId, startMonth, endMonth, startDate, endDate, values.calculatePositions ?? true, values.generatePrintSheets ?? true, values.allowSms ?? true, values.allowEmail ?? true, values.allowWhatsapp ?? true, JSON.stringify(values.configuration || {}), JSON.stringify(values.communication || {})]);
 }
 
 async function updateAcademic(schoolId, input) {
@@ -54,15 +65,29 @@ async function updateAcademic(schoolId, input) {
     try {
         await client.query("BEGIN");
         const schoolSettings = (await client.query("SELECT * FROM school_settings WHERE school_id = $1", [schoolId])).rows[0] || {};
-        if (input.currentAcademicYearId) {
+        let academicYearId = input.currentAcademicYearId;
+        const startDate = monthDate(input.startDate, monthValue(schoolSettings.academic_year_start_date) || "2026-01");
+        const endDate = monthDate(input.endDate, monthValue(schoolSettings.academic_year_end_date) || "2026-12");
+        if (!academicYearId && input.startDate && input.endDate) {
+            const startYear = startDate.slice(0, 4);
+            const endYear = endDate.slice(0, 4);
+            const yearLabel = `${startYear}/${endYear}`;
+            const yearResult = await client.query(`
+                INSERT INTO academic_years (school_id, year_label, start_date, end_date, is_current)
+                VALUES ($1, $2, $3, $4, TRUE)
+                ON CONFLICT (school_id, year_label) DO UPDATE SET start_date = EXCLUDED.start_date, end_date = EXCLUDED.end_date, is_current = TRUE, updated_at = NOW()
+                RETURNING id`, [schoolId, yearLabel, startDate, endDate]);
+            academicYearId = yearResult.rows[0].id;
+        }
+        if (academicYearId) {
             await client.query("UPDATE academic_years SET is_current = FALSE WHERE school_id = $1 AND deleted_at IS NULL", [schoolId]);
-            await client.query("UPDATE academic_years SET is_current = TRUE WHERE id = $1 AND school_id = $2 AND deleted_at IS NULL", [input.currentAcademicYearId, schoolId]);
+            await client.query("UPDATE academic_years SET is_current = TRUE WHERE id = $1 AND school_id = $2 AND deleted_at IS NULL", [academicYearId, schoolId]);
         }
         if (input.currentTermId) {
             await client.query("UPDATE academic_terms SET is_current = FALSE WHERE academic_year_id IN (SELECT id FROM academic_years WHERE school_id = $1) AND deleted_at IS NULL", [schoolId]);
             await client.query("UPDATE academic_terms SET is_current = TRUE WHERE id = $1 AND academic_year_id IN (SELECT id FROM academic_years WHERE school_id = $2) AND deleted_at IS NULL", [input.currentTermId, schoolId]);
         }
-        await client.query(`INSERT INTO school_settings (school_id, academic_year_start_month, academic_year_end_month, academic_configuration) VALUES ($1,$2,$3,$4) ON CONFLICT (school_id) DO UPDATE SET academic_year_start_month = EXCLUDED.academic_year_start_month, academic_year_end_month = EXCLUDED.academic_year_end_month, updated_at = NOW()`, [schoolId, input.startMonth || schoolSettings.academic_year_start_month || 1, input.endMonth || schoolSettings.academic_year_end_month || 12, JSON.stringify(schoolSettings.academic_configuration || {})]);
+        await client.query(`INSERT INTO school_settings (school_id, academic_year_start_month, academic_year_end_month, academic_year_start_date, academic_year_end_date, academic_configuration) VALUES ($1,EXTRACT(MONTH FROM $2::date),EXTRACT(MONTH FROM $3::date),$2,$3,$4) ON CONFLICT (school_id) DO UPDATE SET academic_year_start_month = EXCLUDED.academic_year_start_month, academic_year_end_month = EXCLUDED.academic_year_end_month, academic_year_start_date = EXCLUDED.academic_year_start_date, academic_year_end_date = EXCLUDED.academic_year_end_date, updated_at = NOW()`, [schoolId, startDate, endDate, JSON.stringify(schoolSettings.academic_configuration || {})]);
         await client.query("COMMIT");
     } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
     return getSettings(schoolId);
@@ -71,7 +96,7 @@ async function updateAcademic(schoolId, input) {
 async function updateResults(schoolId, input) {
     const current = await getSettings(schoolId);
     const results = { ...(current.results || defaults.results), ...input };
-    await upsertSettings(schoolId, { ...results, startMonth: current.academic?.startMonth || 1, endMonth: current.academic?.endMonth || 12, allowSms: current.notifications?.allowSms ?? true, allowEmail: current.notifications?.allowEmail ?? true, allowWhatsapp: current.notifications?.allowWhatsapp ?? true, configuration: { results, security: current.security || defaults.security, system: current.system || defaults.system }, communication: current.notifications || defaults.notifications });
+    await upsertSettings(schoolId, { ...results, startDate: current.academic?.startDate, endDate: current.academic?.endDate, allowSms: current.notifications?.allowSms ?? true, allowEmail: current.notifications?.allowEmail ?? true, allowWhatsapp: current.notifications?.allowWhatsapp ?? true, configuration: { results, security: current.security || defaults.security, system: current.system || defaults.system }, communication: current.notifications || defaults.notifications });
     if (Array.isArray(input.grades) && input.grades.length) {
         const client = await pool.connect();
         try {
@@ -85,8 +110,8 @@ async function updateResults(schoolId, input) {
     }
     return getSettings(schoolId);
 }
-async function updateNotifications(schoolId, input) { const current = await getSettings(schoolId); await upsertSettings(schoolId, { ...input, startMonth: current.academic?.startMonth || 1, endMonth: current.academic?.endMonth || 12, calculatePositions: current.results?.calculatePositions ?? true, generatePrintSheets: current.results?.generatePrintSheets ?? true, configuration: { results: current.results || defaults.results, security: current.security || defaults.security, system: current.system || defaults.system }, communication: input }); return getSettings(schoolId); }
-async function updateSecurity(schoolId, input) { const current = await getSettings(schoolId); await upsertSettings(schoolId, { ...current.notifications || defaults.notifications, startMonth: current.academic?.startMonth || 1, endMonth: current.academic?.endMonth || 12, configuration: { results: current.results || defaults.results, security: input, system: current.system || defaults.system }, communication: current.notifications || defaults.notifications }); return getSettings(schoolId); }
-async function updateSystem(schoolId, input) { const current = await getSettings(schoolId); await upsertSettings(schoolId, { ...current.notifications || defaults.notifications, startMonth: current.academic?.startMonth || 1, endMonth: current.academic?.endMonth || 12, configuration: { results: current.results || defaults.results, security: current.security || defaults.security, system: input }, communication: current.notifications || defaults.notifications }); return getSettings(schoolId); }
+async function updateNotifications(schoolId, input) { const current = await getSettings(schoolId); await upsertSettings(schoolId, { ...input, startDate: current.academic?.startDate, endDate: current.academic?.endDate, calculatePositions: current.results?.calculatePositions ?? true, generatePrintSheets: current.results?.generatePrintSheets ?? true, configuration: { results: current.results || defaults.results, security: current.security || defaults.security, system: current.system || defaults.system }, communication: input }); return getSettings(schoolId); }
+async function updateSecurity(schoolId, input) { const current = await getSettings(schoolId); await upsertSettings(schoolId, { ...current.notifications || defaults.notifications, startDate: current.academic?.startDate, endDate: current.academic?.endDate, configuration: { results: current.results || defaults.results, security: input, system: current.system || defaults.system }, communication: current.notifications || defaults.notifications }); return getSettings(schoolId); }
+async function updateSystem(schoolId, input) { const current = await getSettings(schoolId); await upsertSettings(schoolId, { ...current.notifications || defaults.notifications, startDate: current.academic?.startDate, endDate: current.academic?.endDate, configuration: { results: current.results || defaults.results, security: current.security || defaults.security, system: input }, communication: current.notifications || defaults.notifications }); return getSettings(schoolId); }
 
 module.exports = { getSettings, updateSchool, updateAcademic, updateResults, updateNotifications, updateSecurity, updateSystem };

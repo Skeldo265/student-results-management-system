@@ -11,7 +11,7 @@ const {
 } = require("../controllers/classController");
 const { requireAuth, requireRole } = require("../middleware/authMiddleware");
 const { getSubjects, createSubject, getTeachers, createTeacher, getAssignmentOptions, createTeacherSubjectAssignment } = require("../controllers/setupController");
-const { getStudentSetupOptions, listStudents, getStudent, createStudent } = require("../controllers/adminStudentController");
+const { getStudentSetupOptions, listStudents, getStudent, createStudent, getTeacherStudentPermissions, updateTeacherStudentPermissions } = require("../controllers/adminStudentController");
 const { getExaminationSetupOptions, listExaminations, createTerm, createExamType, createExamination, getExamination, addExamSubject, updateExaminationStatus } = require("../controllers/adminExaminationController");
 const { getAdminMarkProgress, reopenMarks } = require("../controllers/markEntryController");
 const { listResults, calculateResults, getResultDetails, setResultStatus, printResults } = require("../controllers/adminResultController");
@@ -34,6 +34,8 @@ router.post("/teachers", createTeacher);
 router.get("/assignment-options", getAssignmentOptions);
 router.post("/teacher-assignments", createTeacherSubjectAssignment);
 router.get("/students/setup-options", getStudentSetupOptions);
+router.get("/students/teacher-permissions", getTeacherStudentPermissions);
+router.put("/students/teacher-permissions", updateTeacherStudentPermissions);
 router.get("/students/:studentId", getStudent);
 router.get("/students", listStudents);
 router.post("/students", createStudent);

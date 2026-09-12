@@ -4,6 +4,7 @@ const {
     login,
     register,
     setTeacherSchool,
+    registerParent,
 } = require("../controllers/authController");
 const { getMe, updateMe } = require("../controllers/userController");
 
@@ -14,6 +15,7 @@ const router = express.Router();
 router.post("/login", login);
 
 router.post("/register", register);
+router.post("/register/parent", registerParent);
 
 router.post(
     "/teacher/school",
