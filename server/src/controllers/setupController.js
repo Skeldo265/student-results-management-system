@@ -1,4 +1,5 @@
 const pool = require("../../config/database");
+const bcrypt = require("bcrypt");
 
 function requiredText(value) {
     return typeof value === "string" && value.trim();
@@ -59,24 +60,50 @@ async function getTeachers(req, res) {
 }
 
 async function createTeacher(req, res) {
-    const { employeeNumber, firstName, middleName, lastName, email, phoneNumber, qualification } = req.body;
-    if (!requiredText(employeeNumber) || !requiredText(firstName) || !requiredText(lastName)) {
-        return res.status(400).json({ success: false, message: "Employee number, first name, and last name are required." });
+    const { employeeNumber, firstName, middleName, lastName, email, password, phoneNumber, qualification } = req.body;
+    if (!requiredText(employeeNumber) || !requiredText(firstName) || !requiredText(lastName) || !requiredText(email) || !requiredText(password)) {
+        return res.status(400).json({ success: false, message: "Employee number, first name, last name, email, and password are required." });
+    }
+    if (password.trim().length < 8) {
+        return res.status(400).json({ success: false, message: "Password must be at least 8 characters." });
     }
 
+    const client = await pool.connect();
     try {
-        const result = await pool.query(
-            `INSERT INTO teachers
-                (school_id, employee_number, first_name, middle_name, last_name, email, phone_number, qualification, created_by_user_id)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-             RETURNING id, employee_number, first_name, middle_name, last_name, email, phone_number, qualification, employment_status`,
-            [req.user.schoolId, employeeNumber.trim(), firstName.trim(), middleName?.trim() || null, lastName.trim(), email?.trim() || null, phoneNumber?.trim() || null, qualification?.trim() || null, req.user.id]
+        await client.query("BEGIN");
+        const roleResult = await client.query(
+            "SELECT id FROM roles WHERE role_code = 'teacher' AND is_active = TRUE AND deleted_at IS NULL LIMIT 1"
         );
+        if (!roleResult.rows[0]) throw new Error("Teacher role is not configured.");
+
+        const normalizedEmail = email.trim().toLowerCase();
+        const usernameBase = normalizedEmail.split("@")[0].replace(/[^a-z0-9]+/g, ".").replace(/^\.|\.$/g, "") || `teacher${Date.now()}`;
+        const username = `${usernameBase}.${Date.now().toString().slice(-6)}`;
+        const passwordHash = await bcrypt.hash(password.trim(), 12);
+        const user = (await client.query(
+            `INSERT INTO users (school_id, email, username, phone_number, password_hash, account_status, must_change_password, created_by_user_id)
+             VALUES ($1, $2, $3, $4, $5, 'active', TRUE, $6)
+             RETURNING id`,
+            [req.user.schoolId, normalizedEmail, username, phoneNumber?.trim() || null, passwordHash, req.user.id]
+        )).rows[0];
+
+        const result = await client.query(
+            `INSERT INTO teachers
+                (school_id, user_id, employee_number, first_name, middle_name, last_name, email, phone_number, qualification, created_by_user_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+             RETURNING id, employee_number, first_name, middle_name, last_name, email, phone_number, qualification, employment_status`,
+            [req.user.schoolId, user.id, employeeNumber.trim(), firstName.trim(), middleName?.trim() || null, lastName.trim(), normalizedEmail, phoneNumber?.trim() || null, qualification?.trim() || null, req.user.id]
+        );
+        await client.query("INSERT INTO user_roles (user_id, role_id, school_id, assigned_by_user_id) VALUES ($1, $2, $3, $4)", [user.id, roleResult.rows[0].id, req.user.schoolId, req.user.id]);
+        await client.query("COMMIT");
         return res.status(201).json({ success: true, data: result.rows[0], message: "Teacher created successfully." });
     } catch (error) {
+        await client.query("ROLLBACK");
         if (error.code === "23505") return res.status(409).json({ success: false, message: "That employee number or email already exists." });
         console.error("Create teacher error:", error);
         return res.status(500).json({ success: false, message: "Unable to create teacher." });
+    } finally {
+        client.release();
     }
 }
 

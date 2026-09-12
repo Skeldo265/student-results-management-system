@@ -115,6 +115,7 @@ export const useAppStore = create((set, get) => ({
       name: session.user.name,
       email: session.user.email,
       role: session.user.role,
+      mustChangePassword: Boolean(session.user.mustChangePassword),
     }
 
     persistAuthSession({ token: session.token, user: nextUser }, session.rememberMe)

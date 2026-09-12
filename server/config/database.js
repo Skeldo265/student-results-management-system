@@ -22,7 +22,10 @@ const pool = new Pool({
     user: DB_USER,
     password: DB_PASSWORD,
     database: DB_NAME,
-    port: DB_PORT ? Number(DB_PORT) : 5432
+    port: DB_PORT ? Number(DB_PORT) : 5432,
+    ssl: {
+        rejectUnauthorized: false
+    }
 });
 
 module.exports = pool;

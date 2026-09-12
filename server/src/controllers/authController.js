@@ -23,6 +23,7 @@ async function login(req, res) {
                 email,
                 username,
                 password_hash,
+                must_change_password,
                 account_status,
                 failed_login_attempts,
                 locked_until
@@ -199,6 +200,7 @@ async function login(req, res) {
                 name: user.username || user.email,
                 email: user.email,
                 role,
+                mustChangePassword: user.must_change_password,
             },
         });
     } catch (error) {
@@ -208,6 +210,32 @@ async function login(req, res) {
             success: false,
             message: "An unexpected error occurred during login.",
         });
+    }
+}
+
+async function changePassword(req, res) {
+    const { currentPassword, newPassword } = req.body || {};
+
+    if (!currentPassword || !newPassword) {
+        return res.status(400).json({ success: false, message: "Current and new passwords are required." });
+    }
+    if (String(newPassword).length < 8) {
+        return res.status(400).json({ success: false, message: "New password must be at least 8 characters." });
+    }
+
+    try {
+        const result = await pool.query("SELECT password_hash FROM users WHERE id = $1 AND deleted_at IS NULL LIMIT 1", [req.user.id]);
+        const user = result.rows[0];
+        if (!user || !(await bcrypt.compare(currentPassword, user.password_hash))) {
+            return res.status(401).json({ success: false, message: "Current password is incorrect." });
+        }
+
+        const passwordHash = await bcrypt.hash(newPassword, 12);
+        await pool.query("UPDATE users SET password_hash = $1, must_change_password = FALSE, password_changed_at = NOW(), updated_at = NOW() WHERE id = $2", [passwordHash, req.user.id]);
+        return res.json({ success: true, message: "Password changed successfully." });
+    } catch (error) {
+        console.error("Change password error:", error);
+        return res.status(500).json({ success: false, message: "Unable to change password." });
     }
 }
 
@@ -512,6 +540,7 @@ async function setTeacherSchool(req, res) {
 
 module.exports = {
     login,
+    changePassword,
     register,
     setTeacherSchool,
     registerParent,

@@ -2,6 +2,7 @@ const express = require("express");
 
 const {
     login,
+    changePassword,
     register,
     setTeacherSchool,
     registerParent,
@@ -13,6 +14,7 @@ const { requireAuth } = require("../middleware/authMiddleware");
 const router = express.Router();
 
 router.post("/login", login);
+router.post("/change-password", requireAuth, changePassword);
 
 router.post("/register", register);
 router.post("/register/parent", registerParent);

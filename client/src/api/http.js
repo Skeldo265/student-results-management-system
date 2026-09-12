@@ -6,7 +6,7 @@ export const http = axios.create({
 })
 
 http.interceptors.request.use((config) => {
-  const token = window.localStorage.getItem('srms-token')
+  const token = window.localStorage.getItem('srms-token') ?? window.sessionStorage.getItem('srms-token')
 
   if (token) {
     config.headers.Authorization = `Bearer ${token}`

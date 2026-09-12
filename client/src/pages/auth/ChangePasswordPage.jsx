@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { http } from '../../api/http'
 import { Button } from '../../components/ui/Button'
 import { Input } from '../../components/ui/Input'
 import { useAppStore } from '../../store/useAppStore'
@@ -11,6 +13,9 @@ const initialValues = {
 
 export function ChangePasswordPage() {
   const pushToast = useAppStore((state) => state.pushToast)
+  const updateUser = useAppStore((state) => state.updateUser)
+  const user = useAppStore((state) => state.user)
+  const navigate = useNavigate()
   const [values, setValues] = useState(initialValues)
   const [errors, setErrors] = useState({})
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -47,10 +52,16 @@ export function ChangePasswordPage() {
     }
 
     setIsSubmitting(true)
-    await new Promise((resolve) => window.setTimeout(resolve, 400))
-    setIsSubmitting(false)
-
-    pushToast({ type: 'success', title: 'Password updated', description: 'Your password change was captured locally.' })
+    try {
+      await http.post('/auth/change-password', values)
+      updateUser({ mustChangePassword: false })
+      pushToast({ type: 'success', title: 'Password updated', description: 'Your new password is ready to use.' })
+      navigate(user?.role === 'teacher' ? '/teacher/dashboard' : '/dashboard', { replace: true })
+    } catch (error) {
+      setErrors({ form: error.response?.data?.message ?? 'Unable to change password.' })
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -66,6 +77,7 @@ export function ChangePasswordPage() {
       helperLink={{ to: '/login', label: 'Sign in' }}
     >
       <form id="change-password-form" className="space-y-4" onSubmit={onSubmit}>
+        {errors.form ? <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{errors.form}</p> : null}
         <Input label="Current password" type="password" name="currentPassword" placeholder="Current password" value={values.currentPassword} onChange={handleChange} error={errors.currentPassword} required />
         <Input label="New password" type="password" name="newPassword" placeholder="New password" value={values.newPassword} onChange={handleChange} error={errors.newPassword} required />
       </form>
