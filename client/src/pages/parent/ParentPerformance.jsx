@@ -23,7 +23,19 @@ export function ParentPerformance() {
 		} catch (error) { setState({ loading: false, error: error.response?.data?.message ?? 'Unable to load performance.' }) }
 	}
 
-	useEffect(() => { loadPerformance('') }, [])
+	useEffect(() => {
+		let isMounted = true
+		http.get('/parent/performance').then((response) => {
+			if (!isMounted) return
+			const nextData = response.data?.data ?? { children: [], terms: [], subjects: [], statistics: null }
+			setData(nextData)
+			setSelectedChildId(nextData.selectedChild?.id || nextData.children?.[0]?.id || '')
+			setState({ loading: false, error: '' })
+		}).catch((error) => {
+			if (isMounted) setState({ loading: false, error: error.response?.data?.message ?? 'Unable to load performance.' })
+		})
+		return () => { isMounted = false }
+	}, [])
 	if (state.loading) return <EmptyState title="Loading performance" description="Calculating published academic progress." />
 	if (state.error) return <EmptyState title="Unable to load performance" description={state.error} actionLabel="Try again" onAction={() => loadPerformance()} />
 

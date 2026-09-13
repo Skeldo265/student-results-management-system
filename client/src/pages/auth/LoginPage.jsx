@@ -158,16 +158,8 @@ export function LoginPage() {
             Forgot password?
           </Link>
         </div>
-
-        <Button className="w-full" type="submit" loading={isSubmitting} disabled={isSubmitting || isFormInvalid}>
-          {isSubmitting ? 'Signing In...' : 'Sign In'}
-        </Button>
       </form>
 
-      <div className="flex items-start gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface-strong)] px-4 py-3 text-sm text-[var(--text-muted)]">
-        <LogIn className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-strong)]" />
-        <span>Administrators, teachers, students, and parents can use the same sign-in entry point.</span>
-      </div>
     </AuthFormShell>
   )
 }

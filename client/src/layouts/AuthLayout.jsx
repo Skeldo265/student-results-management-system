@@ -14,36 +14,19 @@ export function AuthLayout() {
             <div>
               <p className="text-sm uppercase tracking-[0.3em] text-white/70">SRMS</p>
               <h1 className="text-xl font-semibold">Student Results Management System</h1>
-            </div>
-          </div>
 
-          <div className="relative z-10 max-w-xl py-16">
+            </div>
+            <div className="relative z-10 max-w-xl py-16">
             <span className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-sm font-medium text-white/85 backdrop-blur">
               <Sparkles className="h-4 w-4" />
               School operations for students, teachers, examinations, marks, and results
             </span>
-            <h2 className="max-w-lg text-4xl font-semibold tracking-tight sm:text-5xl">
-              Manage learners, results, and communication from one secure platform.
-            </h2>
-            <p className="mt-5 max-w-lg text-base leading-7 text-white/78 sm:text-lg">
-              Built for administrators, teachers, and school staff with role-aware workflows, clear reporting, and a polished mobile-first experience.
-            </p>
+          </div>
           </div>
 
-          <div className="relative z-10 grid gap-4 text-sm text-white/78 sm:grid-cols-3">
-            <div className="rounded-3xl border border-white/12 bg-white/8 p-4">
-              <p className="text-2xl font-semibold text-white">2.8k</p>
-              <p>Student records</p>
-            </div>
-            <div className="rounded-3xl border border-white/12 bg-white/8 p-4">
-              <p className="text-2xl font-semibold text-white">96%</p>
-              <p>Result completion</p>
-            </div>
-            <div className="rounded-3xl border border-white/12 bg-white/8 p-4">
-              <p className="text-2xl font-semibold text-white">24/7</p>
-              <p>Secure access</p>
-            </div>
-          </div>
+          
+
+         
         </section>
 
         <section className="flex items-center justify-center p-6 sm:p-10">

@@ -1,4 +1,5 @@
 const { getParentResource } = require("../services/parentService");
+const pool = require("../../config/database");
 
 async function getParentWorkspace(req, res) {
     try {
@@ -16,4 +17,12 @@ async function getParentDashboard(req, res) {
     return getParentWorkspace(req, res);
 }
 
-module.exports = { getParentDashboard, getParentWorkspace };
+async function markParentNotificationRead(req, res) {
+    try {
+        const result = await pool.query(`UPDATE notification_recipients nr SET delivery_status = 'read', updated_at = NOW() FROM guardians g, notification_batches nb WHERE nr.id = $1 AND nr.guardian_id = g.id AND nr.notification_batch_id = nb.id AND g.user_id = $2 AND g.school_id = $3 AND g.deleted_at IS NULL AND nb.school_id = $3 AND nb.deleted_at IS NULL RETURNING nr.id`, [req.params.notificationId, req.user.id, req.user.schoolId]);
+        if (!result.rows.length) return res.status(404).json({ success: false, message: "Notification not found." });
+        return res.json({ success: true, message: "Notification marked as read." });
+    } catch (error) { return res.status(500).json({ success: false, message: "Unable to update notification." }); }
+}
+
+module.exports = { getParentDashboard, getParentWorkspace, markParentNotificationRead };
