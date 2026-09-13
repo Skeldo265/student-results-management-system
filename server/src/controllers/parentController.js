@@ -2,6 +2,7 @@ const { getParentResource } = require("../services/parentService");
 
 async function getParentWorkspace(req, res) {
     try {
+        req.user.studentId = req.query.studentId || null;
         const data = await getParentResource(req.user, req.params.resource);
         return res.json({ success: true, data });
     } catch (error) {
@@ -11,6 +12,7 @@ async function getParentWorkspace(req, res) {
 
 async function getParentDashboard(req, res) {
     req.params.resource = "dashboard";
+    req.user.studentId = req.query.studentId || null;
     return getParentWorkspace(req, res);
 }
 

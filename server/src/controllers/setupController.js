@@ -46,7 +46,27 @@ async function getTeachers(req, res) {
     try {
         const result = await pool.query(
             `SELECT id, employee_number, first_name, middle_name, last_name, email, phone_number,
-                    qualification, employment_status
+                    qualification, employment_status,
+                    COALESCE((
+                        SELECT json_agg(json_build_object(
+                            'subjectName', s.subject_name,
+                            'className', cg.class_name,
+                            'academicYear', ay.year_label
+                        ) ORDER BY ay.start_date DESC, cg.class_name, s.subject_name)
+                        FROM teacher_subject_assignments tsa
+                        JOIN subjects s ON s.id = tsa.subject_id
+                            AND s.school_id = tsa.school_id
+                            AND s.deleted_at IS NULL
+                        JOIN class_groups cg ON cg.id = tsa.class_group_id
+                            AND cg.school_id = tsa.school_id
+                            AND cg.deleted_at IS NULL
+                        JOIN academic_years ay ON ay.id = tsa.academic_year_id
+                            AND ay.school_id = tsa.school_id
+                            AND ay.deleted_at IS NULL
+                        WHERE tsa.teacher_id = teachers.id
+                          AND tsa.school_id = $1
+                          AND tsa.deleted_at IS NULL
+                    ), '[]'::json) AS assignments
              FROM teachers
              WHERE school_id = $1 AND deleted_at IS NULL
              ORDER BY last_name, first_name`,

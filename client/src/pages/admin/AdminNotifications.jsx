@@ -14,7 +14,7 @@ function formatDate(value) { return value ? new Date(value).toLocaleString() : '
 
 export function AdminNotifications() {
 	 const [notifications, setNotifications] = useState([])
-	 const [options, setOptions] = useState({ classes: [], students: [] })
+	 const [options, setOptions] = useState({ classes: [], students: [], teachers: [] })
 	 const [state, setState] = useState({ loading: true, error: '', busy: '' })
 	 const [filters, setFilters] = useState({ search: '', channel: '', status: '' })
 	 const [composeOpen, setComposeOpen] = useState(false)

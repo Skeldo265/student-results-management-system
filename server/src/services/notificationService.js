@@ -35,11 +35,12 @@ async function getNotification(schoolId, id) {
 }
 
 async function getOptions(schoolId) {
-    const [classes, students] = await Promise.all([
+    const [classes, students, teachers] = await Promise.all([
         pool.query(`SELECT id, class_name FROM class_groups WHERE school_id = $1 AND is_active = TRUE AND deleted_at IS NULL ORDER BY class_name`, [schoolId]),
         pool.query(`SELECT s.id, CONCAT_WS(' ', s.first_name, s.middle_name, s.last_name) AS student_name, cg.class_name FROM students s LEFT JOIN student_class_history sch ON sch.student_id = s.id AND sch.end_date IS NULL AND sch.deleted_at IS NULL LEFT JOIN class_groups cg ON cg.id = sch.class_group_id WHERE s.school_id = $1 AND s.enrollment_status = 'active' AND s.deleted_at IS NULL ORDER BY s.last_name, s.first_name`, [schoolId]),
+        pool.query(`SELECT id, CONCAT_WS(' ', first_name, middle_name, last_name) AS teacher_name, email, phone_number FROM teachers WHERE school_id = $1 AND employment_status = 'active' AND deleted_at IS NULL ORDER BY last_name, first_name`, [schoolId]),
     ]);
-    return { classes: classes.rows, students: students.rows };
+    return { classes: classes.rows, students: students.rows, teachers: teachers.rows };
 }
 
 async function createNotification({ schoolId, userId, title, message, channels: requestedChannels, recipientType, classGroupId, studentIds }) {
@@ -47,6 +48,25 @@ async function createNotification({ schoolId, userId, title, message, channels: 
     if (!clean(title) || !clean(message) || !selectedChannels.length) throw Object.assign(new Error("Title, message, and at least one channel are required."), { statusCode: 400 });
 
     const params = [schoolId];
+    if (recipientType === "teachers") {
+        const teachers = (await pool.query(`SELECT id, CONCAT_WS(' ', first_name, middle_name, last_name) AS recipient_name, email, phone_number FROM teachers WHERE school_id = $1 AND employment_status = 'active' AND deleted_at IS NULL`, [schoolId])).rows;
+        if (!teachers.length) throw Object.assign(new Error("No active teachers were found."), { statusCode: 400 });
+        const client = await pool.connect();
+        const batches = [];
+        try {
+            await client.query("BEGIN");
+            for (const channel of selectedChannels) {
+                const eligible = teachers.map((teacher) => ({ ...teacher, address: channel === "email" ? teacher.email : teacher.phone_number })).filter((teacher) => teacher.address);
+                if (!eligible.length) continue;
+                const batch = (await client.query(`INSERT INTO notification_batches (school_id, channel, campaign_type, message_subject, message_body, payload, status, created_by_user_id) VALUES ($1, $2, 'general', $3, $4, $5, 'queued', $6) RETURNING id`, [schoolId, channel, clean(title), clean(message), JSON.stringify({ recipientType }), userId])).rows[0];
+                for (const teacher of eligible) await client.query(`INSERT INTO notification_recipients (notification_batch_id, teacher_id, recipient_name, recipient_address, channel, delivery_status) VALUES ($1, $2, $3, $4, $5, 'queued')`, [batch.id, teacher.id, teacher.recipient_name, teacher.address, channel]);
+                batches.push({ id: batch.id, channel, recipientCount: eligible.length });
+            }
+            if (!batches.length) { await client.query("ROLLBACK"); throw Object.assign(new Error("No selected channel has a valid teacher contact address."), { statusCode: 400 }); }
+            await client.query("COMMIT");
+            return batches;
+        } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+    }
     const filters = ["sg.school_id = $1", "sg.can_receive_general_notifications = TRUE", "g.is_active = TRUE", "g.deleted_at IS NULL", "s.deleted_at IS NULL"];
     if (recipientType === "class") {
         params.push(classGroupId);
