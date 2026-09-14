@@ -110,7 +110,7 @@ export function LoginPage() {
           label="Email or username"
           type="text"
           name="identifier"
-          placeholder="name@school.edu or username"
+          placeholder="name@gmail.com or username"
           value={values.identifier}
           onChange={handleChange}
           error={errors.identifier}
