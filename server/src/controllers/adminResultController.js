@@ -206,8 +206,13 @@ async function releaseResult(req, res) {
                 id,
                 student_id,
                 academic_term_id,
+                academic_year_id,
+                class_group_id,
+                total_marks,
+                total_possible_marks,
                 average_percentage,
-                overall_grade_letter
+                overall_grade_letter,
+                class_position
             `,
             [req.user.id, id, schoolId]
         );
@@ -229,6 +234,8 @@ async function releaseResult(req, res) {
             SELECT
                 s.first_name AS student_first_name,
                 s.last_name AS student_last_name,
+                sa.admission_number,
+                cg.class_name,
                 sc.school_name,
                 at.term_name,
                 at.term_number,
@@ -236,6 +243,10 @@ async function releaseResult(req, res) {
             FROM students s
             INNER JOIN schools sc
                 ON sc.id = s.school_id
+            LEFT JOIN student_admissions sa
+                ON sa.student_id = s.id AND sa.deleted_at IS NULL
+            LEFT JOIN class_groups cg
+                ON cg.id = $3
             LEFT JOIN academic_terms at
                 ON at.id = $2
             LEFT JOIN academic_years ay
@@ -243,10 +254,41 @@ async function releaseResult(req, res) {
             WHERE s.id = $1
             LIMIT 1
             `,
-            [summary.student_id, summary.academic_term_id]
+            [summary.student_id, summary.academic_term_id, summary.class_group_id]
         );
 
         const context = contextResult.rows[0] || {};
+
+        const subjectsResult = await client.query(
+            `
+            SELECT
+                sub.subject_name,
+                srsu.exam_marks,
+                srsu.total_possible_marks,
+                srsu.percentage_score,
+                srsu.grade_letter,
+                srsu.grade_point,
+                srsu.teacher_comment
+            FROM student_result_subjects srsu
+            JOIN subjects sub ON sub.id = srsu.subject_id
+            WHERE srsu.result_summary_id = $1
+            ORDER BY sub.subject_name
+            `,
+            [summary.id]
+        );
+
+        const classSizeResult = await client.query(
+            `
+            SELECT COUNT(*)::INTEGER AS count
+            FROM student_result_summaries
+            WHERE class_group_id = $1
+              AND academic_year_id = $2
+              AND academic_term_id = $3
+              AND school_id = $4
+              AND deleted_at IS NULL
+            `,
+            [summary.class_group_id, summary.academic_year_id, summary.academic_term_id, schoolId]
+        );
 
         const guardiansResult = await client.query(
             `
@@ -282,11 +324,7 @@ async function releaseResult(req, res) {
             .filter(Boolean)
             .join(" ");
 
-        const termLabel = context.term_name
-            ? `${context.term_name}${
-                  context.year_label ? `, ${context.year_label}` : ""
-              }`
-            : "the current term";
+        const termLabel = context.term_name || "the current term";
 
         const emailOutcomes = [];
 
@@ -300,10 +338,26 @@ async function releaseResult(req, res) {
                     guardianEmail: guardian.email,
                     guardianName,
                     studentName,
+                    admissionNumber: context.admission_number,
+                    className: context.class_name,
                     schoolName: context.school_name || "your school",
+                    academicYear: context.year_label,
                     termLabel,
+                    subjects: subjectsResult.rows.map((subject) => ({
+                        subjectName: subject.subject_name,
+                        examMarks: subject.exam_marks,
+                        totalPossibleMarks: subject.total_possible_marks,
+                        percentageScore: subject.percentage_score,
+                        gradeLetter: subject.grade_letter,
+                        gradePoint: subject.grade_point,
+                        teacherComment: subject.teacher_comment,
+                    })),
+                    totalMarks: summary.total_marks,
+                    totalPossibleMarks: summary.total_possible_marks,
                     averagePercentage: summary.average_percentage,
                     overallGrade: summary.overall_grade_letter,
+                    classPosition: summary.class_position,
+                    totalStudents: classSizeResult.rows[0]?.count,
                 });
 
                 emailOutcomes.push({ email: guardian.email, ...outcome });

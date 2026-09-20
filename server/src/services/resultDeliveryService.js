@@ -18,10 +18,16 @@ async function releaseResultNotifications({ resultSummaryId, schoolId, userId })
                 SELECT
                     srs.id,
                     srs.student_id,
+                    srs.academic_year_id,
                     srs.academic_term_id,
+                    srs.class_group_id,
+                    srs.total_marks,
+                    srs.total_possible_marks,
                     srs.average_percentage,
                     srs.overall_grade_letter,
+                    srs.class_position,
                     CONCAT_WS(' ', s.first_name, s.middle_name, s.last_name) AS student_name,
+                    sa.admission_number,
                     cg.class_name,
                     sch.school_name,
                     ay.year_label AS academic_year_name,
@@ -30,6 +36,7 @@ async function releaseResultNotifications({ resultSummaryId, schoolId, userId })
                     srs.is_locked
                 FROM student_result_summaries srs
                 JOIN students s ON s.id = srs.student_id
+                LEFT JOIN student_admissions sa ON sa.student_id = s.id AND sa.deleted_at IS NULL
                 JOIN class_groups cg ON cg.id = srs.class_group_id
                 JOIN schools sch ON sch.id = srs.school_id
                 JOIN academic_years ay ON ay.id = srs.academic_year_id
@@ -37,7 +44,7 @@ async function releaseResultNotifications({ resultSummaryId, schoolId, userId })
                 WHERE srs.id = $1
                   AND srs.school_id = $2
                   AND srs.deleted_at IS NULL
-                FOR UPDATE
+                FOR UPDATE OF srs
             `,
             [resultSummaryId, schoolId]
         );
@@ -75,7 +82,14 @@ async function releaseResultNotifications({ resultSummaryId, schoolId, userId })
 
         const subjectsResult = await client.query(
             `
-                SELECT sub.subject_name, srsu.percentage_score, srsu.grade_letter
+                SELECT
+                    sub.subject_name,
+                    srsu.exam_marks,
+                    srsu.total_possible_marks,
+                    srsu.percentage_score,
+                    srsu.grade_letter,
+                    srsu.grade_point,
+                    srsu.teacher_comment
                 FROM student_result_subjects srsu
                 JOIN subjects sub ON sub.id = srsu.subject_id
                 WHERE srsu.result_summary_id = $1
@@ -187,14 +201,44 @@ async function releaseResultNotifications({ resultSummaryId, schoolId, userId })
 
             try {
                 const guardian = guardianResult.rows.find((g) => g.id === delivery.guardianId);
+
+                const classSizeResult = await pool.query(
+                    `
+                        SELECT COUNT(*)::INTEGER AS count
+                        FROM student_result_summaries
+                        WHERE class_group_id = $1
+                          AND academic_year_id = $2
+                          AND academic_term_id = $3
+                          AND school_id = $4
+                          AND deleted_at IS NULL
+                    `,
+                    [summary.class_group_id, summary.academic_year_id, summary.academic_term_id, schoolId]
+                );
+
                 const outcome = await sendResultReleasedEmail({
                     guardianEmail: delivery.address,
                     guardianName: guardian?.guardian_name,
                     studentName: summary.student_name,
+                    admissionNumber: summary.admission_number,
+                    className: summary.class_name,
                     schoolName: summary.school_name,
-                    termLabel: `${summary.academic_term_name}, ${summary.academic_year_name}`,
+                    academicYear: summary.academic_year_name,
+                    termLabel: summary.academic_term_name,
+                    subjects: subjectsResult.rows.map((subject) => ({
+                        subjectName: subject.subject_name,
+                        examMarks: subject.exam_marks,
+                        totalPossibleMarks: subject.total_possible_marks,
+                        percentageScore: subject.percentage_score,
+                        gradeLetter: subject.grade_letter,
+                        gradePoint: subject.grade_point,
+                        teacherComment: subject.teacher_comment,
+                    })),
+                    totalMarks: summary.total_marks,
+                    totalPossibleMarks: summary.total_possible_marks,
                     averagePercentage: summary.average_percentage,
                     overallGrade: summary.overall_grade_letter,
+                    classPosition: summary.class_position,
+                    totalStudents: classSizeResult.rows[0]?.count,
                 });
 
                 delivery.success = outcome.success;
