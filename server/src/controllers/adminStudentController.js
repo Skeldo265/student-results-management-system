@@ -31,12 +31,17 @@ async function listStudents(req, res) {
         const result = await pool.query(
             `SELECT s.id, s.first_name, s.middle_name, s.last_name, s.gender, s.date_of_birth,
                     s.enrollment_status, sa.admission_number AS student_id, sa.admission_date,
-                    cg.id AS class_group_id, cg.class_name, ay.year_label AS academic_year
+                      cg.id AS class_group_id, cg.class_name, ay.year_label AS academic_year,
+                      np.preferred_channel AS result_delivery_channel,
+                      CONCAT_WS(' ', g.first_name, g.last_name) AS result_guardian_name
              FROM students s
              LEFT JOIN student_admissions sa ON sa.student_id = s.id AND sa.deleted_at IS NULL
              LEFT JOIN student_class_history sch ON sch.student_id = s.id AND sch.school_id = s.school_id AND sch.end_date IS NULL AND sch.deleted_at IS NULL
              LEFT JOIN class_groups cg ON cg.id = sch.class_group_id AND cg.deleted_at IS NULL
              LEFT JOIN academic_years ay ON ay.id = sch.academic_year_id AND ay.deleted_at IS NULL
+                  LEFT JOIN student_guardians sg ON sg.student_id = s.id AND sg.school_id = s.school_id AND sg.is_primary_contact = TRUE
+                  LEFT JOIN guardians g ON g.id = sg.guardian_id AND g.deleted_at IS NULL
+                  LEFT JOIN guardian_notification_preferences np ON np.guardian_id = g.id
              WHERE ${filters.join(" AND ")}
              ORDER BY s.last_name, s.first_name`,
             params
@@ -58,7 +63,7 @@ async function getStudent(req, res) {
         );
         if (!student.rows[0]) return res.status(404).json({ success: false, message: "Student not found." });
         const [history, guardians] = await Promise.all([
-            pool.query(`SELECT sch.id, sch.start_date, sch.end_date, ay.year_label AS academic_year, cg.class_name, fl.form_name, st.stream_name FROM student_class_history sch JOIN academic_years ay ON ay.id = sch.academic_year_id JOIN class_groups cg ON cg.id = sch.class_group_id JOIN form_levels fl ON fl.id = cg.form_level_id LEFT JOIN streams st ON st.id = cg.stream_id WHERE sch.student_id = $1 AND sch.school_id = $2 AND sch.deleted_at IS NULL ORDER BY sch.start_date DESC`, [req.params.studentId, req.user.schoolId]),
+            pool.query(`SELECT sch.id, sch.start_date, sch.end_date, sch.academic_year_id, sch.class_group_id, ay.year_label AS academic_year, cg.class_name, fl.form_name, st.stream_name FROM student_class_history sch JOIN academic_years ay ON ay.id = sch.academic_year_id JOIN class_groups cg ON cg.id = sch.class_group_id JOIN form_levels fl ON fl.id = cg.form_level_id LEFT JOIN streams st ON st.id = cg.stream_id WHERE sch.student_id = $1 AND sch.school_id = $2 AND sch.deleted_at IS NULL ORDER BY sch.start_date DESC`, [req.params.studentId, req.user.schoolId]),
             pool.query(`SELECT g.id, g.first_name, g.last_name, g.primary_phone, g.whatsapp_phone, g.email, sg.relationship_type, sg.is_primary_contact, np.preferred_channel FROM student_guardians sg JOIN guardians g ON g.id = sg.guardian_id LEFT JOIN guardian_notification_preferences np ON np.guardian_id = g.id WHERE sg.student_id = $1 AND sg.school_id = $2 ORDER BY sg.is_primary_contact DESC, g.last_name`, [req.params.studentId, req.user.schoolId]),
         ]);
         return res.json({ success: true, data: { student: student.rows[0], history: history.rows, guardians: guardians.rows } });
@@ -114,6 +119,80 @@ async function createStudent(req, res) {
     }
 }
 
+async function updateStudent(req, res) {
+    const { firstName, middleName, lastName, dateOfBirth, gender, studentId, admissionDate, enrollmentStatus = "active", academicYearId, classGroupId, enrollmentDate, guardian } = req.body;
+    if (![firstName, lastName, dateOfBirth, gender, studentId, admissionDate, academicYearId, classGroupId, enrollmentDate].every((value) => text(value))) {
+        return res.status(400).json({ success: false, message: "Student, admission, and enrollment fields are required." });
+    }
+    if (!['male', 'female', 'other', 'unspecified'].includes(gender)) return res.status(400).json({ success: false, message: "Choose a valid gender." });
+
+    const client = await pool.connect();
+    try {
+        await client.query("BEGIN");
+        const existing = await client.query(
+            `SELECT s.id
+             FROM students s
+             WHERE s.id = $1 AND s.school_id = $2 AND s.deleted_at IS NULL
+             FOR UPDATE`,
+            [req.params.studentId, req.user.schoolId]
+        );
+        if (!existing.rows[0]) {
+            await client.query("ROLLBACK");
+            return res.status(404).json({ success: false, message: "Student not found." });
+        }
+        const current = existing.rows[0];
+        const relatedRecords = await client.query(
+            `SELECT sa.id AS admission_record_id, sg.guardian_id
+             FROM students s
+             LEFT JOIN student_admissions sa ON sa.student_id = s.id AND sa.deleted_at IS NULL
+             LEFT JOIN student_guardians sg ON sg.student_id = s.id AND sg.school_id = s.school_id AND sg.is_primary_contact = TRUE
+             WHERE s.id = $1 AND s.school_id = $2`,
+            [current.id, req.user.schoolId]
+        );
+        const related = relatedRecords.rows[0] || {};
+        await client.query(
+            `UPDATE students SET first_name = $1, middle_name = $2, last_name = $3, gender = $4,
+             date_of_birth = $5, enrollment_status = $6, admission_date = $7, updated_by_user_id = $8, updated_at = NOW()
+             WHERE id = $9 AND school_id = $10`,
+            [text(firstName), text(middleName) || null, text(lastName), gender, dateOfBirth, enrollmentStatus, admissionDate, req.user.id, current.id, req.user.schoolId]
+        );
+        await client.query(
+            `UPDATE student_admissions SET admission_number = $1, admission_date = $2, updated_at = NOW()
+             WHERE student_id = $3 AND school_id = $4 AND deleted_at IS NULL`,
+            [text(studentId), admissionDate, current.id, req.user.schoolId]
+        );
+        const validClass = await client.query(`SELECT id FROM class_groups WHERE id = $1 AND school_id = $2 AND academic_year_id = $3 AND deleted_at IS NULL`, [classGroupId, req.user.schoolId, academicYearId]);
+        if (!validClass.rows[0]) throw Object.assign(new Error("Choose a class belonging to the selected academic year."), { statusCode: 400 });
+        const currentEnrollment = await client.query(`SELECT id FROM student_class_history WHERE student_id = $1 AND school_id = $2 AND end_date IS NULL AND deleted_at IS NULL ORDER BY start_date DESC LIMIT 1 FOR UPDATE`, [current.id, req.user.schoolId]);
+        if (currentEnrollment.rows[0]) {
+            await client.query(`UPDATE student_class_history SET class_group_id = $1, academic_year_id = $2, start_date = $3, updated_at = NOW() WHERE id = $4`, [classGroupId, academicYearId, enrollmentDate, currentEnrollment.rows[0].id]);
+        } else {
+            await client.query(`INSERT INTO student_class_history (school_id, student_id, class_group_id, academic_year_id, start_date, movement_type) VALUES ($1, $2, $3, $4, $5, 'enrolled')`, [req.user.schoolId, current.id, classGroupId, academicYearId, enrollmentDate]);
+        }
+        if (guardian?.firstName && guardian?.lastName && guardian?.relationshipType) {
+            let guardianId = related.guardian_id;
+            if (guardianId) {
+                await client.query(`UPDATE guardians SET first_name = $1, last_name = $2, primary_phone = $3, whatsapp_phone = $4, email = $5, updated_at = NOW() WHERE id = $6 AND school_id = $7 AND deleted_at IS NULL`, [text(guardian.firstName), text(guardian.lastName), text(guardian.phone) || null, text(guardian.whatsapp) || null, text(guardian.email) || null, guardianId, req.user.schoolId]);
+                await client.query(`UPDATE student_guardians SET relationship_type = $1, can_receive_results = $2, updated_at = NOW() WHERE student_id = $3 AND guardian_id = $4 AND school_id = $5`, [guardian.relationshipType, guardian.canReceiveResults !== false, current.id, guardianId, req.user.schoolId]);
+            } else {
+                const guardianResult = await client.query(`INSERT INTO guardians (school_id, first_name, last_name, primary_phone, whatsapp_phone, email, created_by_user_id) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`, [req.user.schoolId, text(guardian.firstName), text(guardian.lastName), text(guardian.phone) || null, text(guardian.whatsapp) || null, text(guardian.email) || null, req.user.id]);
+                guardianId = guardianResult.rows[0].id;
+                await client.query(`INSERT INTO student_guardians (school_id, student_id, guardian_id, relationship_type, is_primary_contact, can_receive_results) VALUES ($1, $2, $3, $4, TRUE, $5)`, [req.user.schoolId, current.id, guardianId, guardian.relationshipType, guardian.canReceiveResults !== false]);
+            }
+            await client.query(`INSERT INTO guardian_notification_preferences (school_id, guardian_id, preferred_channel, secondary_channel) VALUES ($1, $2, $3, $4) ON CONFLICT (guardian_id) DO UPDATE SET preferred_channel = EXCLUDED.preferred_channel, secondary_channel = EXCLUDED.secondary_channel, updated_at = NOW()`, [req.user.schoolId, guardianId, guardian.preferredChannel || "sms", guardian.secondaryChannel || null]);
+        }
+        await client.query("COMMIT");
+        return res.json({ success: true, message: "Student details updated successfully." });
+    } catch (error) {
+        await client.query("ROLLBACK");
+        if (error.code === "23505") return res.status(409).json({ success: false, message: "That student ID or admission number already exists." });
+        if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
+        if (error.code === "23514") return res.status(400).json({ success: false, message: "Check the student status, gender, date, or guardian relationship values." });
+        console.error("Update admin student error:", error);
+        return res.status(500).json({ success: false, message: "Unable to update student." });
+    } finally { client.release(); }
+}
+
 async function getTeacherStudentPermissions(req, res) {
     try {
         const [permission, teachers] = await Promise.all([
@@ -138,4 +217,4 @@ async function updateTeacherStudentPermissions(req, res) {
     } catch (error) { await client.query("ROLLBACK"); console.error("Update teacher student permissions error:", error); return res.status(500).json({ success: false, message: "Unable to save teacher permissions." }); } finally { client.release(); }
 }
 
-module.exports = { getStudentSetupOptions, listStudents, getStudent, createStudent, getTeacherStudentPermissions, updateTeacherStudentPermissions };
+module.exports = { getStudentSetupOptions, listStudents, getStudent, createStudent, updateStudent, getTeacherStudentPermissions, updateTeacherStudentPermissions };

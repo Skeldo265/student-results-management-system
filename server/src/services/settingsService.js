@@ -9,11 +9,37 @@ const defaults = {
 
 function mergeDefaults(value, fallback) { return { ...fallback, ...(value || {}) }; }
 function monthDate(value, fallback) {
-    const match = /^\d{4}-\d{2}$/.test(String(value || "")) ? String(value) : fallback;
-    return match ? `${match}-01` : null;
+    const raw = String(value || "").trim();
+    const isoMonth = raw.match(/^(\d{4})-(\d{2})(?:-\d{2})?$/);
+    if (isoMonth) return `${isoMonth[1]}-${isoMonth[2]}-01`;
+
+    const displayDate = raw.match(/^[A-Za-z]{3}\s+([A-Za-z]{3})-(\d{2})$/);
+    if (displayDate) {
+        const month = new Map([
+            ["Jan", "01"], ["Feb", "02"], ["Mar", "03"], ["Apr", "04"],
+            ["May", "05"], ["Jun", "06"], ["Jul", "07"], ["Aug", "08"],
+            ["Sep", "09"], ["Oct", "10"], ["Nov", "11"], ["Dec", "12"],
+        ]).get(displayDate[1]);
+        const fallbackYear = String(fallback || "").slice(0, 4);
+        if (month && /^\d{4}$/.test(fallbackYear)) return `${fallbackYear}-${month}-01`;
+    }
+
+    return fallback ? `${fallback}-01` : null;
 }
+
+// FIX: node-postgres returns DATE columns as native JS Date objects.
+// String(dateObject) produces something like "Tue Sep 01 2026 00:00:00 GMT+0000 ...",
+// so slicing the first 7 chars of that used to yield garbage like "Tue Sep"
+// instead of "2026-09". That corrupted value then flowed into monthDate()'s
+// fallback branch and produced invalid date strings such as "Tue Sep-01",
+// which Postgres rejected with "invalid input syntax for type date".
 function monthValue(value) {
-    return value ? String(value).slice(0, 7) : "";
+    if (!value) return "";
+    if (value instanceof Date) {
+        if (Number.isNaN(value.getTime())) return "";
+        return value.toISOString().slice(0, 7); // "YYYY-MM"
+    }
+    return String(value).slice(0, 7);
 }
 
 async function getSettings(schoolId) {

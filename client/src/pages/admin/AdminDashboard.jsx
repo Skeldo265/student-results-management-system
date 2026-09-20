@@ -428,7 +428,7 @@ export function AdminDashboard() {
             </div>
 
             <p className="text-sm text-[var(--text-muted)]">
-              Current school:{' '}
+              School:{' '}
               <span className="font-semibold text-[var(--text)]">
                 {schoolName}
               </span>

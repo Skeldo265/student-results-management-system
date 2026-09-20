@@ -1,4 +1,6 @@
 const pool = require("../../config/database");
+const { releaseResultNotifications } = require("../services/resultDeliveryService");
+const { sendResultReleasedEmail } = require("../services/Resendservice");
 
 async function listResults(req, res) {
     try {
@@ -101,6 +103,365 @@ async function setResultStatus(req, res) {
     } catch (error) { return res.status(500).json({ success: false, message: "Unable to update result status." }); }
 }
 
+/*
+ * PATCH /api/admin/results/:id/approve
+ *
+ * Moves a SINGLE result summary from calculated/reviewed into approved.
+ * Internal sign-off step — does NOT notify guardians. Only releaseResult()
+ * (or the bulk approveAndReleaseAll()) does that.
+ */
+async function approveResult(req, res) {
+    try {
+        if (req.user.role !== "admin") {
+            return res.status(403).json({
+                success: false,
+                message: "Only administrators can approve results.",
+            });
+        }
+
+        const { id } = req.params;
+        const schoolId = req.user.schoolId;
+
+        const result = await pool.query(
+            `
+            UPDATE student_result_summaries
+            SET
+                result_status = 'approved',
+                reviewed_at = COALESCE(reviewed_at, NOW()),
+                reviewed_by_user_id = COALESCE(reviewed_by_user_id, $1),
+                approved_at = NOW(),
+                approved_by_user_id = $1,
+                updated_at = NOW()
+            WHERE id = $2
+              AND school_id = $3
+              AND deleted_at IS NULL
+              AND result_status IN ('calculated', 'reviewed')
+            RETURNING id, result_status
+            `,
+            [req.user.id, id, schoolId]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(409).json({
+                success: false,
+                message:
+                    "This result cannot be approved. It may already be approved/released, or it doesn't exist.",
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "Result approved.",
+            data: result.rows[0],
+        });
+    } catch (error) {
+        console.error("Approve result error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to approve result.",
+        });
+    }
+}
+
+/*
+ * PATCH /api/admin/results/:id/release
+ *
+ * Releases a SINGLE result (must already be approved), then emails every
+ * eligible guardian directly via Resend. Release success and email outcomes
+ * are reported separately: the release itself already committed to the DB
+ * by the time emails are attempted, so an email failure never means the
+ * release failed.
+ */
+async function releaseResult(req, res) {
+    const client = await pool.connect();
+
+    try {
+        if (req.user.role !== "admin") {
+            return res.status(403).json({
+                success: false,
+                message: "Only administrators can release results.",
+            });
+        }
+
+        const { id } = req.params;
+        const schoolId = req.user.schoolId;
+
+        await client.query("BEGIN");
+
+        const releaseUpdate = await client.query(
+            `
+            UPDATE student_result_summaries
+            SET
+                result_status = 'released',
+                is_published = TRUE,
+                published_at = NOW(),
+                published_by_user_id = $1,
+                updated_at = NOW()
+            WHERE id = $2
+              AND school_id = $3
+              AND deleted_at IS NULL
+              AND result_status = 'approved'
+            RETURNING
+                id,
+                student_id,
+                academic_term_id,
+                average_percentage,
+                overall_grade_letter
+            `,
+            [req.user.id, id, schoolId]
+        );
+
+        if (releaseUpdate.rows.length === 0) {
+            await client.query("ROLLBACK");
+
+            return res.status(409).json({
+                success: false,
+                message:
+                    "This result cannot be released. It must be approved first, and not already released.",
+            });
+        }
+
+        const summary = releaseUpdate.rows[0];
+
+        const contextResult = await client.query(
+            `
+            SELECT
+                s.first_name AS student_first_name,
+                s.last_name AS student_last_name,
+                sc.school_name,
+                at.term_name,
+                at.term_number,
+                ay.year_label
+            FROM students s
+            INNER JOIN schools sc
+                ON sc.id = s.school_id
+            LEFT JOIN academic_terms at
+                ON at.id = $2
+            LEFT JOIN academic_years ay
+                ON ay.id = at.academic_year_id
+            WHERE s.id = $1
+            LIMIT 1
+            `,
+            [summary.student_id, summary.academic_term_id]
+        );
+
+        const context = contextResult.rows[0] || {};
+
+        const guardiansResult = await client.query(
+            `
+            SELECT
+                g.email,
+                g.first_name,
+                g.last_name
+            FROM student_guardians sg
+            INNER JOIN guardians g
+                ON g.id = sg.guardian_id
+                AND g.deleted_at IS NULL
+            LEFT JOIN guardian_notification_preferences gnp
+                ON gnp.guardian_id = g.id
+            WHERE sg.student_id = $1
+              AND sg.can_receive_results = TRUE
+              AND g.email IS NOT NULL
+              AND (
+                  gnp.receive_result_notifications IS NULL
+                  OR gnp.receive_result_notifications = TRUE
+              )
+            `,
+            [summary.student_id]
+        );
+
+        // Commit the release itself BEFORE attempting any emails — this is
+        // the whole point of separating "released" from "emails sent".
+        await client.query("COMMIT");
+
+        const studentName = [
+            context.student_first_name,
+            context.student_last_name,
+        ]
+            .filter(Boolean)
+            .join(" ");
+
+        const termLabel = context.term_name
+            ? `${context.term_name}${
+                  context.year_label ? `, ${context.year_label}` : ""
+              }`
+            : "the current term";
+
+        const emailOutcomes = [];
+
+        for (const guardian of guardiansResult.rows) {
+            const guardianName = [guardian.first_name, guardian.last_name]
+                .filter(Boolean)
+                .join(" ");
+
+            try {
+                const outcome = await sendResultReleasedEmail({
+                    guardianEmail: guardian.email,
+                    guardianName,
+                    studentName,
+                    schoolName: context.school_name || "your school",
+                    termLabel,
+                    averagePercentage: summary.average_percentage,
+                    overallGrade: summary.overall_grade_letter,
+                });
+
+                emailOutcomes.push({ email: guardian.email, ...outcome });
+            } catch (sendError) {
+                // A thrown error here (vs. the {success:false} shape
+                // sendResultReleasedEmail normally returns) must still not
+                // affect the release, which already committed above.
+                console.error(
+                    `Unexpected error emailing ${guardian.email}:`,
+                    sendError
+                );
+                emailOutcomes.push({
+                    email: guardian.email,
+                    success: false,
+                    error: sendError.message || "Unknown error",
+                });
+            }
+        }
+
+        const sentCount = emailOutcomes.filter((o) => o.success).length;
+        const failedCount = emailOutcomes.length - sentCount;
+
+        return res.status(200).json({
+            success: true, // the release succeeded; email outcomes are reported separately below
+            message:
+                failedCount === 0
+                    ? "Result released. All guardian emails sent."
+                    : `Result released. ${sentCount} guardian email(s) sent, ${failedCount} failed.`,
+            data: {
+                resultId: summary.id,
+                released: true,
+                emails: {
+                    sent: sentCount,
+                    failed: failedCount,
+                },
+                noGuardiansFound: guardiansResult.rows.length === 0,
+                emailOutcomes,
+            },
+        });
+    } catch (error) {
+        await client.query("ROLLBACK");
+
+        console.error("Release result error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to release result.",
+        });
+    } finally {
+        client.release();
+    }
+}
+
+async function approveAndReleaseAll(req, res) {
+    const client = await pool.connect();
+    try {
+        await client.query("BEGIN");
+        const examResult = await client.query(
+            `SELECT id, academic_year_id, academic_term_id, class_group_id, status
+             FROM exams
+             WHERE id = $1 AND school_id = $2 AND deleted_at IS NULL
+             FOR UPDATE`,
+            [req.params.examId, req.user.schoolId]
+        );
+        const exam = examResult.rows[0];
+        if (!exam) {
+            await client.query("ROLLBACK");
+            return res.status(404).json({ success: false, message: "Examination not found." });
+        }
+        if (exam.status !== "locked") {
+            await client.query("ROLLBACK");
+            return res.status(409).json({ success: false, message: "Close the examination before approving and releasing results." });
+        }
+
+        const summaries = await client.query(
+            `SELECT id
+             FROM student_result_summaries
+             WHERE school_id = $1 AND academic_year_id = $2 AND academic_term_id = $3
+               AND class_group_id = $4 AND deleted_at IS NULL
+               AND result_status IN ('calculated', 'reviewed', 'approved')
+             FOR UPDATE`,
+            [req.user.schoolId, exam.academic_year_id, exam.academic_term_id, exam.class_group_id]
+        );
+        if (!summaries.rows.length) {
+            await client.query("ROLLBACK");
+            return res.status(409).json({ success: false, message: "Calculate results before approving and releasing them." });
+        }
+
+        await client.query(
+            `UPDATE student_result_summaries
+             SET result_status = 'approved', reviewed_at = NOW(), reviewed_by_user_id = $2,
+                 approved_at = NOW(), approved_by_user_id = $2, is_locked = TRUE, updated_at = NOW()
+             WHERE school_id = $1 AND academic_year_id = $3 AND academic_term_id = $4
+               AND class_group_id = $5 AND deleted_at IS NULL
+               AND result_status IN ('calculated', 'reviewed', 'approved')`,
+            [req.user.schoolId, req.user.id, exam.academic_year_id, exam.academic_term_id, exam.class_group_id]
+        );
+        await client.query("COMMIT");
+
+        let released = 0;
+        const perStudentResults = [];
+        for (const summary of summaries.rows) {
+            try {
+                const outcome = await releaseResultNotifications({
+                    resultSummaryId: summary.id,
+                    schoolId: req.user.schoolId,
+                    userId: req.user.id,
+                });
+                released += 1;
+                perStudentResults.push(outcome);
+            } catch (releaseError) {
+                console.error(
+                    `Release failed for result summary ${summary.id}:`,
+                    releaseError
+                );
+                perStudentResults.push({
+                    resultSummaryId: summary.id,
+                    released: false,
+                    error: releaseError.message || "Unknown release error",
+                });
+            }
+        }
+
+        const emailsSent = perStudentResults.reduce((sum, r) => sum + (r.emailsSent || 0), 0);
+        const emailsFailed = perStudentResults.reduce((sum, r) => sum + (r.emailsFailed || 0), 0);
+        const releaseFailures = perStudentResults.filter((r) => !r.released).length;
+        const studentsWithoutContact = perStudentResults
+            .filter((r) => r.noGuardianContact)
+            .map((r) => r.studentName);
+
+        return res.status(201).json({
+            success: true,
+            message:
+                emailsFailed === 0
+                    ? `Approved and released ${released} of ${summaries.rows.length} results. All guardian emails sent.`
+                    : `Approved and released ${released} of ${summaries.rows.length} results. ${emailsSent} guardian email(s) sent, ${emailsFailed} failed.`,
+            data: {
+                approved: summaries.rows.length,
+                released,
+                releaseFailures,
+                emails: {
+                    sent: emailsSent,
+                    failed: emailsFailed,
+                },
+                studentsWithoutContact,
+                results: perStudentResults,
+            },
+        });
+    } catch (error) {
+        await client.query("ROLLBACK");
+        if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
+        console.error("Bulk result release error:", error);
+        return res.status(500).json({ success: false, message: "Unable to approve and release all results." });
+    } finally {
+        client.release();
+    }
+}
+
 async function printResults(req, res) {
     try {
         const results = (await pool.query(`SELECT srs.id, CONCAT_WS(' ', s.first_name, s.middle_name, s.last_name) AS student_name, sa.admission_number AS student_number, srs.total_marks, srs.total_possible_marks, srs.average_percentage, srs.overall_grade_letter, srs.class_position, cg.class_name, ay.year_label AS academic_year, at.term_name FROM student_result_summaries srs JOIN students s ON s.id = srs.student_id LEFT JOIN student_admissions sa ON sa.student_id = s.id AND sa.deleted_at IS NULL JOIN class_groups cg ON cg.id = srs.class_group_id JOIN academic_years ay ON ay.id = srs.academic_year_id JOIN academic_terms at ON at.id = srs.academic_term_id WHERE srs.school_id = $1 AND srs.result_status IN ('approved', 'released') AND srs.deleted_at IS NULL ORDER BY cg.class_name, s.last_name, s.first_name`, [req.user.schoolId])).rows;
@@ -109,4 +470,13 @@ async function printResults(req, res) {
     } catch (error) { return res.status(500).json({ success: false, message: "Unable to prepare results for printing." }); }
 }
 
-module.exports = { listResults, calculateResults, getResultDetails, setResultStatus, printResults };
+module.exports = {
+    listResults,
+    calculateResults,
+    getResultDetails,
+    setResultStatus,
+    approveResult,
+    releaseResult,
+    approveAndReleaseAll,
+    printResults,
+};

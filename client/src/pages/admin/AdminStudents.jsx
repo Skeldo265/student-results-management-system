@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Eye, Plus, Search } from 'lucide-react'
+import { Edit3, Eye, Plus, Search } from 'lucide-react'
 import { http } from '../../api/http'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
@@ -18,6 +18,7 @@ export function AdminStudents() {
 	const [state, setState] = useState({ loading: true, error: '', saving: false, permissionsSaving: false })
 	const [search, setSearch] = useState('')
 	const [modal, setModal] = useState(false)
+	const [editingStudentId, setEditingStudentId] = useState(null)
 	const [form, setForm] = useState(initialForm)
 	const [detail, setDetail] = useState(null)
 	const [permissionModal, setPermissionModal] = useState(false)
@@ -47,11 +48,20 @@ export function AdminStudents() {
 
 	async function saveStudent(event) {
 		event.preventDefault(); setState((current) => ({ ...current, saving: true, error: '' }))
-		try { await http.post('/admin/students', { ...form, guardians: [form.guardian] }); setModal(false); setForm(initialForm); await loadStudents() } catch (error) { setState((current) => ({ ...current, saving: false, error: errorText(error, 'Unable to create student.') })) }
+		try { await (editingStudentId ? http.put(`/admin/students/${editingStudentId}`, form) : http.post('/admin/students', { ...form, guardians: [form.guardian] })); setModal(false); setEditingStudentId(null); setForm(initialForm); await loadStudents() } catch (error) { setState((current) => ({ ...current, saving: false, error: errorText(error, editingStudentId ? 'Unable to update student.' : 'Unable to create student.') })) }
 	}
 
 	async function openDetails(student) {
 		try { const response = await http.get(`/admin/students/${student.id}`); setDetail(response.data?.data) } catch (error) { setState((current) => ({ ...current, error: errorText(error, 'Unable to load student details.') })) }
+	}
+
+	function editStudent(detailData) {
+		const guardian = detailData.guardians?.[0]
+		const enrollment = detailData.history?.[0]
+		setForm({ firstName: detailData.student.first_name || '', middleName: detailData.student.middle_name || '', lastName: detailData.student.last_name || '', dateOfBirth: detailData.student.date_of_birth?.slice(0, 10) || '', gender: detailData.student.gender || 'male', studentId: detailData.student.student_id || '', admissionDate: detailData.student.admission_date?.slice(0, 10) || '', academicYearId: enrollment?.academic_year_id || '', classGroupId: enrollment?.class_group_id || '', enrollmentDate: enrollment?.start_date?.slice(0, 10) || '', enrollmentStatus: detailData.student.enrollment_status || 'active', guardian: guardian ? { firstName: guardian.first_name || '', lastName: guardian.last_name || '', relationshipType: guardian.relationship_type || '', phone: guardian.primary_phone || '', whatsapp: guardian.whatsapp_phone || '', email: guardian.email || '', preferredChannel: guardian.preferred_channel || 'sms', secondaryChannel: '' } : initialForm.guardian })
+		setEditingStudentId(detailData.student.id)
+		setDetail(null)
+		setModal(true)
 	}
 
 	async function saveTeacherPermissions() {
@@ -99,6 +109,7 @@ export function AdminStudents() {
 						<th className="px-6 py-4">Student name</th>
 						<th className="px-6 py-4">Gender</th>
 						<th className="px-6 py-4">Class</th>
+						<th className="px-6 py-4">Results sent via</th>
 						<th className="px-6 py-4">Status</th>
 						<th className="px-6 py-4 text-right">Actions</th>
 					</tr>
@@ -109,13 +120,14 @@ export function AdminStudents() {
 						<td className="px-6 py-4">{[student.first_name, student.middle_name, student.last_name].filter(Boolean).join(' ')}</td>
 						<td className="px-6 py-4 capitalize">{student.gender}</td>
 						<td className="px-6 py-4">{student.class_name || 'Not enrolled'}</td>
+						<td className="px-6 py-4"><Badge tone={student.result_delivery_channel ? 'info' : 'neutral'}>{student.result_delivery_channel || 'Not configured'}</Badge>{student.result_guardian_name ? <div className="mt-1 text-xs text-[var(--text-muted)]">{student.result_guardian_name}</div> : null}</td>
 						<td className="px-6 py-4"><Badge tone={student.enrollment_status === 'active' ? 'success' : 'neutral'}>{student.enrollment_status}</Badge></td>
-						<td className="px-6 py-4 text-right"><Button variant="outline" size="sm" onClick={() => openDetails(student)}><Eye className="h-4 w-4" /> View</Button></td>
+						<td className="px-6 py-4"><div className="flex justify-end gap-2"><Button variant="outline" size="sm" onClick={() => openDetails(student)}><Eye className="h-4 w-4" /> View</Button><Button variant="outline" size="sm" onClick={async () => { try { const response = await http.get(`/admin/students/${student.id}`); editStudent(response.data?.data) } catch (error) { setState((current) => ({ ...current, error: errorText(error, 'Unable to load student details.') })) } }}><Edit3 className="h-4 w-4" /> Edit</Button></div></td>
 					</tr>)}</tbody></table></div>{!filteredStudents.length ? <EmptyState title="No students registered yet" description={students.length ? 'Try a different search.' : 'Create the first student record from the frontend.'} actionLabel={!students.length && !setupIncomplete ? 'Add first student' : undefined} onAction={() => setModal(true)} /> : null}
 
 		</Card>
-		<Modal open={modal} onClose={() => setModal(false)} title="Add student" description="Create the student, admission, enrollment, and optional guardian records together." footer={<><Button variant="outline" onClick={() => setModal(false)}>Cancel</Button><Button form="student-form" type="submit" disabled={setupIncomplete} loading={state.saving}>Save student</Button></>}> 
-			<form id="student-form" className="max-h-[70vh] space-y-5 overflow-y-auto pr-1" onSubmit={saveStudent}>{state.error ? <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{state.error}</p> : null}<div><h3 className="mb-3 font-semibold">Student information</h3><div className="grid gap-4 sm:grid-cols-2"><Input label="First name" name="firstName" value={form.firstName} onChange={updateForm} required /><Input label="Middle name" name="middleName" value={form.middleName} onChange={updateForm} />
+		<Modal open={modal} onClose={() => { setModal(false); setEditingStudentId(null); setState((current) => ({ ...current, error: '' })) }} title={editingStudentId ? 'Edit student' : 'Add student'} description={editingStudentId ? 'Update this student\'s personal details, enrollment, and result delivery contact.' : 'Create the student, admission, enrollment, and optional guardian records together.'} footer={<><Button variant="outline" onClick={() => setModal(false)}>Cancel</Button><Button form="student-form" type="submit" disabled={setupIncomplete} loading={state.saving}>{editingStudentId ? 'Update student' : 'Save student'}</Button></>}> 
+			<form id="student-form" className="max-h-[70vh] space-y-5 overflow-y-auto pr-1" onSubmit={saveStudent}>{state.error ? <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{state.error}</p> : null}<div><h3 className="mb-3 font-semibold">{editingStudentId ? 'Edit student information' : 'Student information'}</h3><div className="grid gap-4 sm:grid-cols-2"><Input label="First name" name="firstName" value={form.firstName} onChange={updateForm} required /><Input label="Middle name" name="middleName" value={form.middleName} onChange={updateForm} />
 				<Input label="Last name" name="lastName" value={form.lastName} onChange={updateForm} required />
 				<Input label="Date of birth" name="dateOfBirth" type="date" value={form.dateOfBirth} onChange={updateForm} required />
 				<Select label="Gender" name="gender" value={form.gender} onChange={updateForm} required>

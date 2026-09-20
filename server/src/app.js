@@ -12,7 +12,8 @@ const teacherRoutes = require("./routes/teacherRoutes");
 const adminRoutes = require("./routes/adminRoutes");
 const studentRoutes = require('./routes/studentRoutes');
 const parentRoutes = require('./routes/parentRoutes');
-
+const adminResultsRoutes = require("./routes/Adminresultsroutes");
+   
 const app = express();
 
 /*
@@ -56,6 +57,7 @@ app.use("/api/teacher", teacherRoutes);
 app.use("/api/admin", adminRoutes);
 app.use('/api/student', studentRoutes);
 app.use('/api/parent', parentRoutes);
+app.use("/api/admin", adminResultsRoutes);
 
 /*
  * Database health check

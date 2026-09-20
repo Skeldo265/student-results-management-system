@@ -1,4 +1,5 @@
 const pool = require("../../config/database");
+const { sendResultReleasedEmail } = require("./Resendservice");
 
 const channelAddress = {
     email: (guardian) => guardian.email,
@@ -118,11 +119,16 @@ async function releaseResultNotifications({ resultSummaryId, schoolId, userId })
         ].join("\n");
 
         const deliveries = [];
+        const skippedGuardians = []; // eligible guardian, but no usable address for their channel
         for (const guardian of guardianResult.rows) {
-            const channel = guardian.preferred_channel;
+            // A guardian with no row in guardian_notification_preferences
+            // has preferred_channel = null. Default them to email rather
+            // than dropping them from delivery entirely.
+            const channel = guardian.preferred_channel || "email";
             const address = channelAddress[channel]?.(guardian);
 
             if (!address) {
+                skippedGuardians.push({ guardianName: guardian.guardian_name, channel });
                 continue;
             }
 
@@ -144,23 +150,122 @@ async function releaseResultNotifications({ resultSummaryId, schoolId, userId })
                 ]
             );
 
-            await client.query(
+            // Insert as 'queued' (default/safe state); updated to the real
+            // outcome ('sent'/'failed') after the send attempt below, for
+            // channels that are actually implemented.
+            const recipientResult = await client.query(
                 `
                     INSERT INTO notification_recipients
                         (notification_batch_id, guardian_id, student_id, recipient_name, recipient_address, channel, delivery_status)
                     VALUES ($1, $2, $3, $4, $5, $6, 'queued')
+                    RETURNING id
                 `,
                 [batchResult.rows[0].id, guardian.id, summary.student_id, guardian.guardian_name, address, channel]
             );
 
-            deliveries.push({ guardianId: guardian.id, channel, address });
+            deliveries.push({
+                guardianId: guardian.id,
+                channel,
+                address,
+                batchId: batchResult.rows[0].id,
+                recipientId: recipientResult.rows[0].id,
+            });
         }
 
         await client.query("COMMIT");
+
+        // Sending happens after COMMIT, deliberately: the release itself
+        // (is_published/result_status) must succeed even if an email
+        // provider call fails or times out. Each delivery is wrapped in
+        // its own try/catch so one bad email (or one failed status update)
+        // can never throw past this function and get mistaken for the
+        // release itself having failed.
+        for (const delivery of deliveries) {
+            if (delivery.channel !== "email") {
+                continue; // sms/whatsapp: left as 'queued' until those senders exist
+            }
+
+            try {
+                const guardian = guardianResult.rows.find((g) => g.id === delivery.guardianId);
+                const outcome = await sendResultReleasedEmail({
+                    guardianEmail: delivery.address,
+                    guardianName: guardian?.guardian_name,
+                    studentName: summary.student_name,
+                    schoolName: summary.school_name,
+                    termLabel: `${summary.academic_term_name}, ${summary.academic_year_name}`,
+                    averagePercentage: summary.average_percentage,
+                    overallGrade: summary.overall_grade_letter,
+                });
+
+                delivery.success = outcome.success;
+                if (!outcome.success) delivery.error = outcome.error;
+
+                await pool.query(
+                    `
+                        UPDATE notification_recipients
+                        SET delivery_status = $2,
+                            provider_name = 'resend',
+                            provider_message_id = $3,
+                            failure_reason = $4,
+                            sent_at = CASE WHEN $2 = 'sent' THEN NOW() ELSE sent_at END
+                        WHERE id = $1
+                    `,
+                    [
+                        delivery.recipientId,
+                        outcome.success ? "sent" : "failed",
+                        outcome.id || null,
+                        outcome.success ? null : outcome.error,
+                    ]
+                );
+
+                await pool.query(
+                    `
+                        UPDATE notification_batches
+                        SET status = $2,
+                            sent_at = CASE WHEN $2 = 'sent' THEN NOW() ELSE sent_at END
+                        WHERE id = $1
+                    `,
+                    [delivery.batchId, outcome.success ? "sent" : "failed"]
+                );
+
+                if (!outcome.success) {
+                    console.error(
+                        `Result email failed for recipient ${delivery.recipientId} (${delivery.address}):`,
+                        outcome.error
+                    );
+                }
+            } catch (deliveryError) {
+                // A failure here (e.g. a DB error while recording the
+                // outcome) must not be mistaken for the release failing —
+                // the release already committed above. Just record it.
+                delivery.success = false;
+                delivery.error = deliveryError.message || "Unknown delivery error";
+                console.error(
+                    `Unexpected error handling delivery for recipient ${delivery.recipientId}:`,
+                    deliveryError
+                );
+            }
+        }
+
+        const emailAttempts = deliveries.filter((d) => d.channel === "email");
+        const emailsSent = emailAttempts.filter((d) => d.success === true).length;
+        const emailsFailed = emailAttempts.filter((d) => d.success === false).length;
+
+        // No guardian record at all, or every guardian lacked a usable
+        // address for their channel — either way, zero emails were even
+        // attempted for this student, which looks identical to "all sent
+        // fine" unless it's called out explicitly.
+        const noGuardianContact = guardianResult.rows.length === 0 || deliveries.length === 0;
+
         return {
             resultSummaryId,
             studentId: summary.student_id,
             studentName: summary.student_name,
+            released: true, // the DB release above already committed by this point
+            emailsSent,
+            emailsFailed,
+            noGuardianContact,
+            skippedGuardians: skippedGuardians.map((g) => g.guardianName),
             deliveries,
         };
     } catch (error) {
