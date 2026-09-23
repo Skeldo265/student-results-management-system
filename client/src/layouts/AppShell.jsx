@@ -242,7 +242,8 @@ export function AppShell() {
         </main>
 
         <footer className="border-t border-[var(--border)] px-4 py-4 text-sm text-[var(--text-muted)] sm:px-6 lg:px-8">
-          Built for role-based administration, responsive reporting, and safe publication workflows.
+          Built to make student results easier to manage, prepare, print, and deliver.
+
         </footer>
       </div>
     </div>
